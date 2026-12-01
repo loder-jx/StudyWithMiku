@@ -1,9 +1,10 @@
 name = "miku-private-study"
 main = "workers/room.js"
 compatibility_date = "2026-11-01"
+workers_dev = true
 
 [vars]
-ALLOWED_ORIGINS = "https://your-project.pages.dev,https://study.example.com"
+ALLOWED_ORIGINS = "https://miku-study.pages.dev,https://study.yhysy.site"
 STUN_URL = "stun:stun.cloudflare.com:3478"
 # Set TURN_URLS and RELAY_STATUS_URL after deploying the VPS relay.
 # TURN_URLS = "turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp,turns:turn.example.com:5349?transport=tcp"
