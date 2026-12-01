@@ -4,14 +4,19 @@ import { localSongsData } from '../data/localSongs.js'
 
 const songs = ref([])
 const loading = ref(false)
-const metingConfig = ref(getStoredConfig())
-const playlistId = ref(localStorage.getItem('playlist_id') || DEFAULT_PLAYLIST_ID)
-const platform = ref(localStorage.getItem('music_platform') || 'netease')
+const hasMusicApi = !!import.meta.env.VITE_METING_API
+// Old saved online playlists must not trigger a request to an unconfigured API.
+const stored = getStoredConfig()
+const initialPlatform = hasMusicApi ? stored.platform : 'local'
+const metingConfig = ref({ ...stored, platform: initialPlatform })
+const playlistId = ref(initialPlatform === 'local' ? 'special_music' : localStorage.getItem('playlist_id') || DEFAULT_PLAYLIST_ID)
+const platform = ref(initialPlatform)
 const bitrate = ref(localStorage.getItem('music_bitrate') || DEFAULT_BITRATE)
 
 let loadRequestId = 0
 
 const PLATFORMS = [
+  { value: 'local', label: '本地音乐' },
   { value: 'netease', label: '网易云' },
   { value: 'tencent', label: 'QQ音乐' },
 ]
@@ -66,6 +71,7 @@ export const useMusic = () => {
       if (platform === 'local') {
         playlist = localSongsData[id] || []
       } else {
+        if (!hasMusicApi) return false
         playlist = await fetchPlaylist(platform, id, bitrate.value)
 
         if (id === '8894040639' && platform === 'netease') {
@@ -120,7 +126,7 @@ export const useMusic = () => {
   const setBitrate = (br) => {
     bitrate.value = br
     localStorage.setItem('music_bitrate', br)
-    loadMetingSongs(platform.value, playlistId.value)
+    return loadMetingSongs(platform.value, playlistId.value)
   }
 
   const applyCustomPlaylist = async (p, id) => {
@@ -133,13 +139,14 @@ export const useMusic = () => {
   }
 
   const resetToLocal = async () => {
-    setPlatform('netease')
-    resetPlaylistId()
-    await loadMetingSongs('netease', DEFAULT_PLAYLIST_ID)
+    setPlatform('local')
+    setPlaylistId('special_music')
+    await loadMetingSongs('local', 'special_music')
   }
 
   return {
     songs,
+    hasMusicApi,
     loading,
     metingConfig,
     playlistId,

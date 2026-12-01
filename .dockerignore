@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.env
+.env.*
+.dev.vars
+data
+test-results
+deploy/certs
+__pycache__
+public/1.mp4
+public/2.mp4
+public/3.mp4

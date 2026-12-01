@@ -33,7 +33,7 @@
             正在加载历史消息...
           </span>
         </div>
-        <div v-else-if="messages.length > 0" class="chat-history-status chat-history-end">已经到顶啦</div>
+        <div v-else-if="messages.length > 0" class="chat-history-status chat-history-end">{{ historyLabel }}</div>
         <div v-if="messages.length === 0 && pendingMessages.length === 0" class="chat-empty">暂无消息，开始第一句聊天吧</div>
         <div
           v-for="group in groupedMessages"
@@ -88,9 +88,9 @@
                   </svg>
                 </button>
               </div>
-              <div v-if="message.replyToId && findMessageById(message.replyToId)" class="chat-reply-quote">
-                <span class="chat-reply-quote-name">{{ resolveUsername(findMessageById(message.replyToId)) || '游客' }}</span>
-                <span class="chat-reply-quote-text">{{ getReplySummary(findMessageById(message.replyToId).content) }}</span>
+              <div v-if="message.replyToId" class="chat-reply-quote">
+                <span class="chat-reply-quote-name">{{ findMessageById(message.replyToId) ? resolveUsername(findMessageById(message.replyToId)) || '游客' : '引用消息' }}</span>
+                <span class="chat-reply-quote-text">{{ findMessageById(message.replyToId) ? getReplySummary(findMessageById(message.replyToId).content) : '消息已过期或不在最近记录中' }}</span>
               </div>
               <img
                 v-if="renderStickerId(message.content) !== null"
@@ -272,12 +272,16 @@ const props = defineProps({
   isLoadingMore: { type: Boolean, default: false },
   loadMore: { type: Function, default: null },
   onPlaySharedSong: { type: Function, default: null },
+  detectLocation: { type: Boolean, default: true },
+  preserveTimestamps: { type: Boolean, default: false },
+  storagePrefix: { type: String, default: 'study_chat' },
+  historyLabel: { type: String, default: '已经到顶啦' },
 })
 
 const emit = defineEmits(['login', 'popout'])
 
-const SCROLL_STORAGE_KEY = 'study_chat_scroll_position'
-const SEEN_MESSAGE_KEY = 'study_chat_last_seen_id'
+const SCROLL_STORAGE_KEY = `${props.storagePrefix}_scroll_position`
+const SEEN_MESSAGE_KEY = `${props.storagePrefix}_last_seen_id`
 const SCROLL_BOTTOM_THRESHOLD = 60
 const SCROLL_SAVE_DEBOUNCE = 300
 
@@ -369,7 +373,9 @@ const groupedMessages = computed(() => {
     return aId && bId && aId === bId
   }
   const append = (enriched) => {
-    if (current && sameUser(current.messages[current.messages.length - 1], enriched)) {
+    const previous = current?.messages.at(-1)
+    const sameMinute = previous && Math.floor(new Date(previous.createdAt).getTime() / 60000) === Math.floor(new Date(enriched.createdAt).getTime() / 60000)
+    if (current && sameUser(previous, enriched) && (!props.preserveTimestamps || sameMinute)) {
       current.messages.push(enriched)
     } else {
       current = { key: enriched.id, messages: [enriched] }
@@ -665,9 +671,11 @@ const sendSticker = (id) => {
     emit('login')
     return
   }
-  const payload = buildStickerMessage(id)
-  if (!payload) return
+  const sticker = buildStickerMessage(id)
+  if (!sticker) return
+  const payload = replyingTo.value ? buildReplyMessage(replyingTo.value.id, sticker) : sticker
   if (props.sendMessage(payload, geoLocation.value)) {
+    replyingTo.value = null
     autoScrollPending.value = true
     const msgs = props.messages
     lastSeenMessageId.value = msgs.length ? msgs[msgs.length - 1].id : ''
@@ -696,6 +704,7 @@ const adjustMetaOverflow = () => {
     const metas = container.querySelectorAll('.chat-message-meta')
     for (const meta of metas) {
       meta.classList.remove('hide-date', 'hide-time', 'hide-location')
+      if (props.preserveTimestamps) continue
       if (meta.scrollWidth <= meta.clientWidth) continue
       meta.classList.add('hide-date')
       if (meta.scrollWidth <= meta.clientWidth) continue
@@ -711,7 +720,7 @@ let metaResizeObserver = null
 onMounted(() => {
   restoreScrollPosition()
   document.addEventListener('click', onDocumentClick)
-  detectGeo()
+  if (props.detectLocation) detectGeo()
   adjustMetaOverflow()
   if (chatMessagesRef.value && typeof ResizeObserver !== 'undefined') {
     metaResizeObserver = new ResizeObserver(() => adjustMetaOverflow())
@@ -1059,6 +1068,7 @@ defineExpose({ scrollChatToBottom, jumpToBottom })
   z-index: 2;
 }
 .chat-message-item:hover .chat-message-actions { opacity: 1; }
+.chat-message-item:focus-within .chat-message-actions { opacity: 1; }
 .chat-message-item.chat-pending { opacity: 0.75; }
 .chat-pending-status {
   flex-shrink: 0;

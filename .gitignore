@@ -2,3 +2,13 @@ node_modules
 dist
 .env
 wrangler-worker.toml
+data/
+.dev.vars
+.env.*
+!.env.example
+.wrangler/
+deploy/.env
+deploy/certs/
+test-results/
+playwright-report/
+__pycache__/

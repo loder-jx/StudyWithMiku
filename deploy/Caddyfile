@@ -1,0 +1,20 @@
+{$SITE_DOMAIN} {
+  encode zstd gzip
+  handle /api/* {
+    reverse_proxy 127.0.0.1:8787
+  }
+  handle {
+    root * /srv
+    @assets path /assets/*
+    header @assets Cache-Control "public, max-age=31536000, immutable"
+    @sw path /sw.js /index.html
+    header @sw Cache-Control "no-cache"
+    header Referrer-Policy "no-referrer"
+    header Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+    try_files {path} /index.html
+    file_server
+  }
+}
+{$RELAY_STATUS_DOMAIN} {
+  reverse_proxy 127.0.0.1:8790
+}

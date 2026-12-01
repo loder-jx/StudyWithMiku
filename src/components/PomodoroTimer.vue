@@ -10,12 +10,11 @@
         @touchstart="onUITouchStart"
         @touchend="onUITouchEnd"
       >
-        <span v-if="hasNewUpdate || hasNewPlaylist" class="clock-update-dot"></span>
+        <span v-if="hasNewPlaylist" class="clock-update-dot"></span>
         <div class="clock-row">
-          <div class="online-indicator">
-            <span class="online-dot" :class="{ connected: isConnected }"></span>
-            <span class="online-text">{{ onlineCount }}</span>
-            <span v-if="adminOnline" class="admin-online">站长在线</span>
+          <div class="online-indicator" role="button" tabindex="0" aria-label="打开多人自习室" @click.stop="openRoom" @keydown.enter.stop.prevent="openRoom" @keydown.space.stop.prevent="openRoom">
+            <span class="online-dot" :class="{ connected: props.roomConnected }"></span>
+            <span class="online-text">{{ props.roomJoined ? `${props.roomCount}/6` : '自习室' }}</span>
           </div>
           <div class="clock-display">
             <span class="minutes">{{ formattedMinutes }}</span>
@@ -57,23 +56,23 @@
               <button class="nav-item" :class="{ active: currentTab === 'playlist' }" @click="openPlaylistTab">
                 <Music :size="16" class="nav-icon" />音乐设置<span v-if="hasNewPlaylist" class="update-dot"></span>
               </button>
+              <button class="nav-item" @click="openRoom">
+                <UsersRound :size="16" class="nav-icon" />多人自习
+              </button>
               <button class="nav-item" :class="{ active: currentTab === 'chat' }" @click="currentTab = 'chat'">
-                <MessageSquare :size="16" class="nav-icon" />聊天室
+                <MessageSquare :size="16" class="nav-icon" />房间聊天
               </button>
               <button class="nav-item" :class="{ active: currentTab === 'calendar' }" @click="currentTab = 'calendar'">
                 <Calendar :size="16" class="nav-icon" />学习日历
               </button>
-              <button class="nav-item" :class="{ active: currentTab === 'sync' }" @click="currentTab = 'sync'">
-                <CloudUpload :size="16" class="nav-icon" />云同步
-              </button>
-              <button class="nav-item" :class="{ active: currentTab === 'updates' }" @click="openUpdatesTab">
-                <History :size="16" class="nav-icon" />更新日志<span v-if="hasNewUpdate" class="update-dot"></span>
+              <button class="nav-item" :class="{ active: currentTab === 'stats' }" @click="currentTab = 'stats'">
+                <ChartNoAxesColumn :size="16" class="nav-icon" />学习统计
               </button>
               <button class="nav-item" :class="{ active: currentTab === 'about' }" @click="currentTab = 'about'">
                 <Info :size="16" class="nav-icon" />关于
               </button>
             </div>
-            <div class="settings-content">
+            <div class="settings-content" :class="{ 'settings-content-chat': currentTab === 'chat' }">
               <transition name="tab-fade" mode="out-in">
                 <div v-if="currentTab === 'todos'" key="todos" class="todos-container">
                   <div class="todo-input-group">
@@ -211,157 +210,69 @@
                 </div>
                 </div>
 
-              <div v-else-if="currentTab === 'playlist'" class="playlist-container">
+              <div v-else-if="currentTab === 'playlist'" key="playlist" class="playlist-container">
+                <p class="local-data-note">音乐只在本机播放，开麦时自动暂停。点击左下角播放器选择歌曲。</p>
                 <div class="setting-group setting-group-row">
-                  <label>平台</label>
-                  <select v-model="selectedPlatform" class="platform-select">
-                    <option v-for="p in PLATFORMS" :key="p.value" :value="p.value">{{ p.label }}</option>
-                  </select>
-                  <label>音质</label>
-                  <select v-model="selectedBitrate" class="platform-select">
-                    <option v-for="b in BITRATE_OPTIONS" :key="b.value" :value="b.value">{{ b.label }}</option>
-                  </select>
+                  <label for="music-platform">平台</label>
+                  <select id="music-platform" v-model="selectedPlatform" class="platform-select"><option v-for="p in PLATFORMS" :key="p.value" :value="p.value">{{ p.label }}</option></select>
+                  <label for="music-bitrate">音质</label>
+                  <select id="music-bitrate" v-model="selectedBitrate" :disabled="selectedPlatform === 'local'" class="platform-select"><option v-for="b in BITRATE_OPTIONS" :key="b.value" :value="b.value">{{ b.label }}</option></select>
                 </div>
-                <div class="setting-group setting-group-row">
-                  <label>歌单ID</label>
-                  <input type="text" v-model="inputPlaylistId" placeholder="歌单ID" class="playlist-id-input" @keyup.enter="applyPlaylist"/>
-                  <button class="action-btn apply-btn" @click="applyPlaylist">获取</button>
+                <div v-if="selectedPlatform !== 'local'" class="setting-group setting-group-row">
+                  <label for="music-playlist-id">歌单ID</label><input id="music-playlist-id" v-model="inputPlaylistId" placeholder="歌单ID" class="playlist-id-input" @keyup.enter="applyPlaylist" />
+                  <button class="action-btn apply-btn" :disabled="!hasMusicApi || musicLoading" @click="applyPlaylist">{{ musicLoading ? '获取中…' : '获取' }}</button>
                 </div>
+                <p v-if="selectedPlatform !== 'local' && !hasMusicApi" class="local-data-note" role="status">本站暂未启用在线音乐接口，网易云与 QQ 音乐歌单暂时无法获取。已收藏的歌单会继续保留，也可以先使用本地音乐。</p>
                 <div class="playlist-actions">
-                  <button class="action-btn song-send-btn" @click="shareCurrentSong" :disabled="!isAuthenticated" title="分享当前正在播放的歌曲到聊天室">分享当前歌曲</button>
-                  <button class="action-btn reset-playlist-btn" @click="resetPlaylist">默认歌单</button>
-                  <a class="action-btn help-btn" href="https://www.bilibili.com/opus/1144256090307821590" target="_blank">歌单ID怎么获取?</a>
+                  <button class="action-btn reset-playlist-btn" @click="resetPlaylist">使用本地歌单</button>
+                  <button class="action-btn" :disabled="!hasMusicApi || musicLoading" @click="useDefaultPlaylist">原版默认歌单</button>
                 </div>
-                <div class="playlist-recommend">
+                <div v-if="customPlaylists.length" class="playlist-recommend">
                   <div class="recommend-title">我的歌单</div>
-                  <div v-if="customPlaylists.length === 0" class="custom-empty">还没有歌单＞﹏＜</div>
                   <div class="recommend-list custom-list">
-                    <div v-for="item in customPlaylists" :key="keyOf(item)" class="recommend-item custom-item" :class="{ 'item-active': item.platform === platform && item.playlistId === playlistId }">
-                      <button type="button" class="custom-main" @click="applyCustomItem(item)">
-                        <span class="custom-title-row">
-                          <span class="recommend-name">{{ item.name }}</span>
-                          <span class="custom-platform">{{ PLATFORMS.find(p => p.value === item.platform)?.label }}</span>
-                        </span>
-                        <span class="recommend-id-text">ID: {{ item.playlistId }}</span>
-                      </button>
-                      <button class="remove-btn" :class="{ confirming: confirmingKey === keyOf(item) }" @click.stop="removeCustomItem(item)">{{ confirmingKey === keyOf(item) ? '确认删除' : '删除' }}</button>
+                    <div v-for="item in customPlaylists" :key="playlistKey(item)" class="recommend-item custom-item" :class="{ 'item-active': item.platform === platform && item.playlistId === playlistId }">
+                      <button type="button" class="custom-main" :disabled="musicLoading || (item.platform !== 'local' && !hasMusicApi)" @click="selectPlaylist(item)"><span class="custom-title-row"><span class="recommend-name">{{ item.name }}</span><span class="custom-platform">{{ platformName(item.platform) }}</span></span><span class="recommend-id-text">ID: {{ item.playlistId }}</span></button>
+                      <button type="button" class="remove-btn" :class="{ confirming: removingPlaylist === playlistKey(item) }" @click="removeSavedPlaylist(item)">{{ removingPlaylist === playlistKey(item) ? '确认删除' : '删除' }}</button>
                     </div>
                   </div>
                 </div>
                 <div class="playlist-recommend">
                   <div class="recommend-title">推荐歌单</div>
                   <div class="recommend-list">
-                    <div v-for="item in recommendPlaylists" :key="item.id" class="recommend-item">
-                      <div class="recommend-header" @click="applyRecommendPlaylist(item)">
-                        <span class="recommend-name">{{ item.name }}</span>
-                        <span class="recommend-desc">{{ item.desc }}</span>
-                      </div>
-                      <div class="recommend-meta">
-                        <div class="recommend-tags">
-                          <span v-for="tag in item.tags" :key="tag" class="tag-badge" :class="getTagClass(tag)">{{ tag }}</span>
-                        </div>
-                        <span class="recommend-platform">{{ PLATFORMS.find(p => p.value === item.platform)?.label }}</span>
-                        <a class="recommend-id" :href="getPlaylistUrl(item.platform, item.playlistId)" target="_blank" rel="noopener noreferrer" title="点击跳转">
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/>
-                          </svg>
-                          ID: {{ item.playlistId }}
-                        </a>
-                      </div>
-                    </div>
+                    <button v-for="item in recommendPlaylists" :key="playlistKey(item)" type="button" class="recommend-item recommended-song-list" :disabled="!hasMusicApi || musicLoading" @click="selectPlaylist(item)">
+                      <span class="recommend-name">{{ item.name }}</span><span class="recommend-desc">{{ item.desc }}</span><span class="custom-platform">{{ platformName(item.platform) }} · {{ item.playlistId }}</span>
+                    </button>
                   </div>
+                </div>
+                <div class="recommend-title current-playlist-title">当前歌单 · {{ platformName(platform) }}</div>
+                <div class="recommend-list local-song-list">
+                  <button v-for="(song, index) in songs" :key="song.url" class="recommend-item local-song-item" type="button" @click="playLocalSong(index)">
+                    <span class="recommend-name">{{ song.name }}</span>
+                    <span class="local-song-artist">{{ song.artist }}</span>
+                    <Play :size="14" aria-hidden="true" />
+                  </button>
                 </div>
               </div>
 
-              <div v-else-if="currentTab === 'sync'" class="sync-container">
-                <div class="login-section">
-                  <template v-if="!isLoggedIn">
-                    <p class="login-hint">登录MikuMod账号后可云端同步学习数据</p>
-                    <button class="action-btn login-btn" @click="login">登录</button>
-                  </template>
-                  <template v-else>
-                    <div class="user-info">
-                      <div class="user-profile-row">
-                        <img class="user-avatar" :src="currentUserAvatar" alt="头像" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="(e) => e.target.src = '/favicon.svg'" />
-                        <div class="user-profile-text">
-                          <span class="user-display-name">{{ currentDisplayName }}</span>
-                          <a class="user-edit-link" href="https://mikumod.com/settings" target="_blank" rel="noopener noreferrer">修改</a>
-                        </div>
-                      </div>
-                      <div class="sync-status">
-                        <span class="status-dot" :class="syncStatus"></span>
-                        <span class="sync-status-text">{{ syncStatusText }}</span>
-                      </div>
-                    </div>
-                    <p class="user-profile-hint">修改后需要一定时间才显示</p>
-                    <div class="sync-actions">
-                      <button class="action-btn sync-btn" @click="manualSync" :disabled="syncStatus === 'syncing'">数据同步</button>
-                      <button class="action-btn logout-btn" @click="logout">退出登录</button>
-                    </div>
-                  </template>
-                </div>
+              <div v-else-if="currentTab === 'stats'" key="stats" class="sync-container">
+                <p class="local-data-note">学习记录保存在此浏览器，不需要登录账号。</p>
                 <div class="main-stats-grid sync-stats-grid">
                   <div class="stat-item"><span class="stat-label">总学习时长</span><span class="stat-value">{{ formatStudyTime(studyStats.totalStudyTime) }}</span></div>
                   <div class="stat-item"><span class="stat-label">完成番茄数</span><span class="stat-value">{{ studyStats.totalPomodoros }}</span></div>
                   <div class="stat-item"><span class="stat-label">今日学习</span><span class="stat-value">{{ formatStudyTime(studyStats.todayStudyTime) }}</span></div>
                   <div class="stat-item"><span class="stat-label">今日番茄</span><span class="stat-value">{{ studyStats.todayPomodoros }}</span></div>
                 </div>
-                <div class="sync-features">
-                  <p class="features-title">下面是可同步至云端的数据哦＞﹏＜</p>
-                  <div class="features-grid">
-                    <div class="feature-item"><span class="check-icon">✓</span>学习日历</div>
-                    <div class="feature-item"><span class="check-icon">✓</span>待办列表</div>
-                    <div class="feature-item"><span class="check-icon">✓</span>统计数据</div>
-                    <div class="feature-item"><span class="check-icon">✓</span>番茄钟设置</div>
-                  </div>
-                </div>
               </div>
 
               <div v-else-if="currentTab === 'chat'" key="chat" class="chat-tab-wrapper">
-                <div v-if="isChatPopped" class="chat-popout-placeholder">
-                  <div class="chat-popout-placeholder-icon" aria-hidden="true">
-                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M15 3h6v6"></path>
-                      <path d="M10 14 21 3"></path>
-                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                    </svg>
-                  </div>
-                  <div class="chat-popout-placeholder-title">聊天已在独立窗口中显示</div>
-                  <div class="chat-popout-placeholder-desc">可以在悬浮窗口里自由拖动位置、调整大小。</div>
-                  <button type="button" class="action-btn chat-popout-restore-btn" @click="closeChatPopout">收回到设置面板</button>
-                </div>
-                <ChatPanel
-                  v-else
-                  :messages="messages"
-                  :online-count="onlineCount"
-                  :is-connected="isConnected"
-                  :is-authenticated="isAuthenticated"
-                  :is-logged-in="isLoggedIn"
-                  :chat-error="chatError"
-                  :pending-messages="pendingMessages"
-                  :failed-drafts="failedDrafts"
-                  :dismiss-failed="dismissFailed"
-                  :current-user-id="getCurrentStudyUserId()"
-                  :current-username="username"
-                  :send-message="sendChatMessage"
-                  :profiles="userProfiles"
-                  :on-play-shared-song="playSharedSong"
-                  :show-popout="true"
-                  :popout-active="false"
-                  :has-more="hasMoreHistory"
-                  :is-loading-more="isLoadingHistory"
-                  :load-more="loadMoreMessages"
-                  @popout="openChatPopout"
-                  @login="login"
-                />
-              </div>
-
-              <div v-else-if="currentTab === 'updates'">
-                <Updates />
+                <slot name="room-chat" :open-room="openRoom">
+                  <p class="local-data-note">加入自习室后就可以和朋友聊天。</p>
+                  <button class="action-btn" @click="openRoom">打开多人自习室</button>
+                </slot>
               </div>
 
               <div v-else-if="currentTab === 'calendar'" key="calendar" class="calendar-data-container">
-                <StudyCalendar @share-countdown="shareCountdownToChat" />
+                <StudyCalendar />
               </div>
 
 
@@ -369,7 +280,7 @@
                 <div class="about-content">
                   <p>1.StudyWithMiku是一个基于STUDYWITHMIKU企划的免费开源沉浸式学习陪伴网站</p>
                   <p>2.项目代码在github开源，欢迎点上star！</p>
-                  <p>3.项目部署网址：study.mikumod.com</p>
+                  <p>3.此版本在原界面上增加私人多人自习室，原项目地址为 study.mikumod.com。</p>
                   <p>4.希望你可以喜欢！在悠闲的音乐里和初音一起学习吧~</p>
                   <p>5.欢迎加入吹水聊天QQ群：<span class="qq-num" @click="copyQQGroup" title="点击复制">941108668</span>（点击复制）</p>
                 </div>
@@ -392,7 +303,7 @@
                     <span>GitHub仓库</span>
                   </a>
                   <a href="https://mikumod.com" target="_blank" rel="noopener noreferrer" class="about-link">
-                    <img class="about-link-icon-img" src="https://mikumod.com/favicon.ico" alt="" loading="lazy" referrerpolicy="no-referrer" @error="(e) => e.target.style.visibility = 'hidden'" />
+                    <img class="about-link-icon-img" src="/favicon.svg" alt="" loading="lazy" referrerpolicy="no-referrer" @error="(e) => e.target.style.visibility = 'hidden'" />
                     <span>MikuMod主站</span>
                   </a>
                   <a href="https://space.bilibili.com/309820452" target="_blank" rel="noopener noreferrer" class="about-link">
@@ -400,7 +311,7 @@
                     <span>站长B站！</span>
                   </a>
                   <a href="https://study.wenqi.icu" target="_blank" rel="noopener noreferrer" class="about-link">
-                    <img class="about-link-icon-img" src="https://study.wenqi.icu/icon.png" alt="" loading="lazy" referrerpolicy="no-referrer" @error="(e) => e.target.style.visibility = 'hidden'" />
+                    <img class="about-link-icon-img" src="/favicon.svg" alt="" loading="lazy" referrerpolicy="no-referrer" @error="(e) => e.target.style.visibility = 'hidden'" />
                     <span>闻柒的自习室!</span>
                   </a>
                 </div>
@@ -425,52 +336,6 @@
   </div>
 </transition>
 <transition name="fade">
-  <div v-if="sessionExpired" class="sync-toast sync-toast-warning" role="alertdialog">
-    <div class="sync-toast-icon warning">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="12" y1="8" x2="12" y2="13"></line>
-        <line x1="12" y1="17" x2="12" y2="17"></line>
-      </svg>
-    </div>
-    <div class="sync-toast-body">
-      <div class="sync-toast-title">登录已过期</div>
-      <div class="sync-toast-subtitle">请重新登录以继续同步学习数据</div>
-    </div>
-    <div class="sync-toast-actions">
-      <button class="sync-toast-btn primary" @click="reLogin">重新登录</button>
-      <button class="sync-toast-btn" @click="dismissSessionExpired">稍后</button>
-    </div>
-  </div>
-</transition>
-<transition name="fade">
-  <FloatingChatWindow
-    v-if="isChatPopped"
-    :messages="messages"
-    :online-count="onlineCount"
-    :is-connected="isConnected"
-    :is-authenticated="isAuthenticated"
-    :is-logged-in="isLoggedIn"
-    :chat-error="chatError"
-    :pending-messages="pendingMessages"
-    :failed-drafts="failedDrafts"
-    :dismiss-failed="dismissFailed"
-    :current-user-id="getCurrentStudyUserId()"
-    :current-username="username"
-    :send-message="sendChatMessage"
-    :profiles="userProfiles"
-    :on-play-shared-song="playSharedSong"
-    :has-more="hasMoreHistory"
-    :is-loading-more="isLoadingHistory"
-    :load-more="loadMoreMessages"
-    :window-order="windowOrder.chat"
-    @close="closeChatPopout"
-    @login="login"
-    @ui-enter="onUIMouseEnter"
-    @ui-leave="onUIMouseLeave"
-    @focus="focusWindow('chat')"
-  />
-</transition>
-<transition name="fade">
   <FloatingTodoWindow
     v-if="isTodoPopped"
     :todos="todos"
@@ -486,74 +351,36 @@
 </template>
 
 <script setup>
-  import { ref, computed, onMounted, onUnmounted, watch, reactive, nextTick } from 'vue'
-  import { Timer, CheckSquare, Music, MessageSquare, Calendar, CloudUpload, History, Info } from 'lucide-vue-next'
-  import { useOnlineCount } from '../composables/useOnlineCount.js'
+  import { ref, computed, onMounted, onUnmounted, watch, reactive } from 'vue'
+  import { Timer, CheckSquare, Music, MessageSquare, Calendar, ChartNoAxesColumn, Info, UsersRound, Play } from 'lucide-vue-next'
   import { useMusic } from '../composables/useMusic.js'
-  import { fetchPlaylistName } from '../services/meting.js'
+  import { recommendPlaylists } from '../data/playlists.js'
   import { setHoveringUI, getAPlayerInstance } from '../utils/eventBus.js'
   import { useCrossfade } from '../composables/useCrossfade.js'
-  import { useCountdown } from '../composables/useCountdown.js'
-  import { getPomodoroSettings, getDefaultPomodoroSettings, savePomodoroSettings, saveMusicPauseSettings, saveTimerSettings, saveNotificationVolume } from '../utils/userSettings.js'
-  import { recommendPlaylists, LATEST_PLAYLIST_VERSION } from '../data/playlists.js'
-  import { buildMusicShareMessage, buildCountdownShareMessage } from '../data/musicShare.js'
-  import { LATEST_UPDATE_VERSION } from '../data/updates.js'
-  import { getRandomQuote, getRandomHitokotoFromApi } from '../data/quotes.js'
-  import Updates from './Updates.vue'
+  import { getPomodoroSettings, savePomodoroSettings, saveMusicPauseSettings, saveTimerSettings, saveNotificationVolume } from '../utils/userSettings.js'
+  import { getRandomQuote } from '../data/quotes.js'
   import StudyCalendar from './StudyCalendar.vue'
-  import ChatPanel from './ChatPanel.vue'
-  import FloatingChatWindow from './FloatingChatWindow.vue'
   import FloatingTodoWindow from './FloatingTodoWindow.vue'
-  import { useStudyAuth, getTokenUserId } from '../composables/useStudyAuth.js'
-  import { useStudySync } from '../composables/useStudySync.js'
   import { useCalendar } from '../composables/useCalendar.js'
-  import { useUserProfiles } from '../composables/useUserProfiles.js'
 
-const UPDATE_READ_KEY = 'last_read_update'
-const PLAYLIST_READ_KEY = 'last_read_playlist'
-const hasNewUpdate = ref(localStorage.getItem(UPDATE_READ_KEY) !== LATEST_UPDATE_VERSION)
-const hasNewPlaylist = ref(localStorage.getItem(PLAYLIST_READ_KEY) !== LATEST_PLAYLIST_VERSION)
-const openUpdatesTab = () => {
-  currentTab.value = 'updates'
-  hasNewUpdate.value = false
-  localStorage.setItem(UPDATE_READ_KEY, LATEST_UPDATE_VERSION)
-}
-const openPlaylistTab = () => {
-  currentTab.value = 'playlist'
-  hasNewPlaylist.value = false
-  localStorage.setItem(PLAYLIST_READ_KEY, LATEST_PLAYLIST_VERSION)
-}
+const hasNewPlaylist = ref(false)
+const openPlaylistTab = () => { currentTab.value = 'playlist' }
 
 const props = defineProps({
-  showControls: {
-    type: Boolean,
-    default: true
-  }
+  showControls: { type: Boolean, default: true },
+  roomCount: { type: Number, default: 0 },
+  roomJoined: Boolean,
+  roomConnected: Boolean,
+  microphoneActive: Boolean,
 })
-
-const { token, username, userId, tokenUserChanged, sessionExpired, isLoggedIn, login, logout, clearTokenUserChanged, clearSessionExpired, isTokenExpired } = useStudyAuth()
-const { onlineCount, adminOnline, isConnected, isAuthenticated, messages, chatError, hasMoreHistory, isLoadingHistory, pendingMessages, failedDrafts, dismissFailed, sendChatMessage, loadMoreMessages } = useOnlineCount(import.meta.env.VITE_WS_URL, { username, token, userId })
-const { profiles: userProfiles, ensureProfiles } = useUserProfiles()
-const { playlistId, platform, bitrate, applyCustomPlaylist, resetToLocal, songs, customPlaylists, addCustomPlaylist, removeCustomPlaylist, DEFAULT_PLAYLIST_ID, PLATFORMS, BITRATE_OPTIONS, setBitrate } = useMusic()
-const { syncStatus, lastSyncTime, fetchRemoteData, syncOnLogin, pushCalendar, fetchCalendar, pushAll } = useStudySync({
-  onDataMerged: (data) => applyRemoteData(data),
-})
-const { countdowns, addCountdown, deleteCountdown, setCountdowns } = useCountdown()
+const emit = defineEmits(['open-room', 'settings-change'])
+const openRoom = () => { closeSettings(); emit('open-room') }
+const { playlistId, platform, bitrate, applyCustomPlaylist, resetToLocal, songs, loadSongs, hasMusicApi, loading: musicLoading, customPlaylists, addCustomPlaylist, removeCustomPlaylist, DEFAULT_PLAYLIST_ID, PLATFORMS, BITRATE_OPTIONS, setBitrate } = useMusic()
 const { crossfadeEnabled, toggleCrossfade, fadeMusicOut, fadeMusicIn, duckMusicForNotification } = useCrossfade()
-const { recordStudyTime: calendarRecordStudy, recordPomodoro: calendarRecordPomodoro, getCalendarData, setCalendarData } = useCalendar()
-
+const { recordStudyTime: calendarRecordStudy, recordPomodoro: calendarRecordPomodoro } = useCalendar()
 const showSyncToast = ref(false)
-const syncToastText = ref('学习数据自动同步完成')
-const CHAT_POPOUT_KEY = 'study_floating_chat_enabled'
-const isChatPopped = ref(localStorage.getItem(CHAT_POPOUT_KEY) !== '0')
-const openChatPopout = () => {
-  isChatPopped.value = true
-  localStorage.setItem(CHAT_POPOUT_KEY, '1')
-}
-const closeChatPopout = () => {
-  isChatPopped.value = false
-  localStorage.setItem(CHAT_POPOUT_KEY, '0')
-}
+const syncToastText = ref('')
+
 const TODO_POPOUT_KEY = 'study_floating_todo_enabled'
 const isTodoPopped = ref(localStorage.getItem(TODO_POPOUT_KEY) === '1')
 const openTodoPopout = () => {
@@ -565,15 +392,10 @@ const closeTodoPopout = () => {
   localStorage.setItem(TODO_POPOUT_KEY, '0')
 }
 
-// 浮窗点击置顶：最新被点击的浮窗在上层（设置页 1700 恒高于浮窗）
-const windowOrder = reactive({ chat: 1600, todo: 1599 })
-const focusWindow = (name) => {
-  windowOrder.chat = name === 'chat' ? 1600 : 1599
-  windowOrder.todo = name === 'todo' ? 1600 : 1599
-}
+const windowOrder = reactive({ todo: 1599 })
+const focusWindow = () => { windowOrder.todo = 1599 }
 let syncToastTimer = null
 const syncToastSubtitle = ref('欢迎回来！Miku 等你许久了 >﹏<')
-const triggerSyncToast = () => triggerSyncToastText('学习数据自动同步完成')
 const triggerSyncToastText = (text, subtitle = '欢迎回来！Miku 等你许久了 >﹏<') => {
   syncToastText.value = text
   syncToastSubtitle.value = subtitle
@@ -591,151 +413,44 @@ const copyQQGroup = async () => {
   }
 }
 
-const syncStatusText = computed(() => {
-  if (syncStatus.value === 'syncing') return '同步中...'
-  if (syncStatus.value === 'error') return '同步失败'
-  if (syncStatus.value === 'done') {
-    return lastSyncTime.value 
-      ? `已同步 (${lastSyncTime.value.getHours().toString().padStart(2, '0')}:${lastSyncTime.value.getMinutes().toString().padStart(2, '0')})` 
-      : '已同步'
-  }
-  return '未同步'
-})
-
-const currentUserProfile = computed(() => {
-  if (!isLoggedIn.value || !userId.value) return null
-  return userProfiles[userId.value] || null
-})
-const currentUserAvatar = computed(() => {
-  const p = currentUserProfile.value
-  return p?.avatar_url || '/favicon.svg'
-})
-const currentDisplayName = computed(() => {
-  const p = currentUserProfile.value
-  return (p?.username || username.value || '').trim() || '游客'
-})
-
-watch([isLoggedIn, userId], ([loggedIn, uid]) => {
-  if (loggedIn && uid) ensureProfiles([uid])
-}, { immediate: true })
-const dismissSessionExpired = () => {
-  clearSessionExpired()
-}
-const reLogin = () => {
-  clearSessionExpired()
-  login()
-}
-
-let pushTimeout = null
-const withCountdownsSettings = () => ({ ...getPomodoroSettings(), countdowns: countdowns.value })
-const triggerSync = () => {
-  if (!isLoggedIn.value) return
-  if (isLocalStudyOwnerMismatch()) return
-  if (pushTimeout) clearTimeout(pushTimeout)
-  pushTimeout = setTimeout(() => {
-    pushAll(studyStats, todos.value, withCountdownsSettings(), getCalendarData())
-  }, 2000)
-}
-
-const manualSync = async () => {
-  if (!isLoggedIn.value) return
-  if (isLocalStudyOwnerMismatch()) return
-  await pushAll(studyStats, todos.value, withCountdownsSettings(), getCalendarData())
-}
-
-const applyRemoteData = (remote) => {
-  if (!remote) return
-  if (remote.stats) { Object.assign(studyStats, remote.stats); saveStats(false) }
-  if (remote.todos) { todos.value = remote.todos; saveTodos(false) }
-  if (remote.settings) {
-    const defaults = getDefaultPomodoroSettings()
-    const settings = { ...defaults, ...remote.settings }
-    savePomodoroSettings(settings.focusDuration, settings.breakDuration, settings.pauseMusicDuringBreak, settings.hidePomodoroOnIdle, settings.showHitokoto)
-    focusDuration.value = settings.focusDuration
-    breakDuration.value = settings.breakDuration
-    pauseMusicDuringBreak.value = settings.pauseMusicDuringBreak
-    hidePomodoroOnIdle.value = settings.hidePomodoroOnIdle
-    showHitokoto.value = settings.showHitokoto
-    timerMode.value = settings.timerMode || 'pomodoro'
-    pomodoroCount.value = clampPomodoroCount(settings.pomodoroCount)
-    countdownDuration.value = settings.countdownDuration || 10
-    if (Array.isArray(settings.countdowns)) setCountdowns(settings.countdowns)
-    timeLeft.value = timerMode.value === 'countdown' ? minToSec(countdownDuration.value) : minToSec(focusDuration.value)
-  }
-  markLocalStudyOwner()
-}
-const resetPomodoroSettings = () => {
-  const defaults = getDefaultPomodoroSettings()
-  savePomodoroSettings(defaults.focusDuration, defaults.breakDuration, defaults.pauseMusicDuringBreak, defaults.hidePomodoroOnIdle, defaults.showHitokoto)
-  focusDuration.value = defaults.focusDuration
-  breakDuration.value = defaults.breakDuration
-  pauseMusicDuringBreak.value = defaults.pauseMusicDuringBreak
-  hidePomodoroOnIdle.value = defaults.hidePomodoroOnIdle
-  showHitokoto.value = defaults.showHitokoto
-  timerMode.value = defaults.timerMode
-  pomodoroCount.value = defaults.pomodoroCount
-}
-
 const inputPlaylistId = ref('')
 const selectedPlatform = ref(platform.value)
 const selectedBitrate = ref(bitrate.value)
+const removingPlaylist = ref('')
+let playlistRemoveTimer = null
+const playlistKey = item => `${item.platform}:${item.playlistId}`
+const platformName = value => PLATFORMS.find(item => item.value === value)?.label || value
+const removeSavedPlaylist = (item) => {
+  const key = playlistKey(item)
+  if (removingPlaylist.value !== key) {
+    clearTimeout(playlistRemoveTimer)
+    removingPlaylist.value = key
+    playlistRemoveTimer = setTimeout(() => { removingPlaylist.value = '' }, 3000)
+    return
+  }
+  clearTimeout(playlistRemoveTimer)
+  removingPlaylist.value = ''
+  removeCustomPlaylist(item.platform, item.playlistId)
+}
 
-watch(selectedBitrate, (newVal) => {
+watch(selectedBitrate, async (newVal) => {
   const ap = getAPlayerInstance()
   const currentIndex = ap ? ap.list.index : -1
   const isPlaying = ap ? !ap.paused : false
-  setBitrate(newVal)
-  const checkAndReplace = () => {
-    const ap2 = getAPlayerInstance()
-    if (ap2 && songs.value.length > 0) {
-      ap2.list.clear()
-      ap2.list.add(songs.value)
-      if (currentIndex >= 0 && currentIndex < songs.value.length) {
-        ap2.list.switch(currentIndex)
-        if (isPlaying) {
-          setTimeout(() => { ap2.play() }, 100)
-        }
-      }
-    }
+  const ok = await setBitrate(newVal)
+  if (!ok) return
+  const player = getAPlayerInstance()
+  if (!player || !songs.value.length) return
+  player.list.clear()
+  player.list.add(songs.value)
+  if (currentIndex >= 0 && currentIndex < songs.value.length) {
+    player.list.switch(currentIndex)
+    if (isPlaying && !props.microphoneActive) player.play()
   }
-  setTimeout(checkAndReplace, 500)
 })
 const currentTab = ref('pomodoro')
 const currentHitokoto = ref({ text: '', source: '' })
 const showHitokotoAnimation = ref(false)
-const currentTabTitle = computed(() => ({ pomodoro: '番茄钟设置', calendar: '学习数据', todos: '待办列表', playlist: '歌单设置', sync: '同步', chat: '聊天室', updates: '更新日志', about: '关于' }[currentTab.value]))
-
-watch(
-  messages,
-  (list) => {
-    if (!Array.isArray(list) || list.length === 0) return
-    const ids = []
-    const seen = new Set()
-    for (const message of list) {
-      const id = message && message.userId
-      if (typeof id === 'string' && id && !seen.has(id)) {
-        seen.add(id)
-        ids.push(id)
-      }
-    }
-    if (ids.length) ensureProfiles(ids)
-  },
-  { immediate: true, deep: true }
-)
-
-const STUDY_DATA_OWNER_KEY = 'study_data_owner_id'
-const getCurrentStudyUserId = () => userId.value || getTokenUserId(token.value)
-const getLocalStudyOwnerId = () => localStorage.getItem(STUDY_DATA_OWNER_KEY) || ''
-const markLocalStudyOwner = () => {
-  const currentUserId = getCurrentStudyUserId()
-  if (currentUserId) localStorage.setItem(STUDY_DATA_OWNER_KEY, currentUserId)
-}
-const isLocalStudyOwnerMismatch = () => {
-  const currentUserId = getCurrentStudyUserId()
-  const localOwnerId = getLocalStudyOwnerId()
-  return tokenUserChanged.value || (!!currentUserId && !!localOwnerId && currentUserId !== localOwnerId)
-}
-
 const TODOS_KEY = 'study_todos'
 const SHOW_TODO_KEY = 'show_todo_on_clock'
 const loadTodos = () => {
@@ -768,10 +483,8 @@ const sortedTodos = computed(() => [
   ...todos.value.filter(t => !t.completed),
   ...todos.value.filter(t => t.completed),
 ])
-const saveTodos = (sync = true) => {
-  markLocalStudyOwner()
+const saveTodos = () => {
   try { localStorage.setItem(TODOS_KEY, JSON.stringify(todos.value)) } catch (e) { console.warn('保存待办失败', e) }
-  if (sync) triggerSync()
 }
 const saveShowTodoOnClock = () => localStorage.setItem(SHOW_TODO_KEY, showTodoOnClock.value.toString())
 const MAX_TODOS = 200
@@ -840,25 +553,7 @@ const loadStats = () => {
   return createDefaultStats()
 }
 const studyStats = reactive(loadStats())
-const saveStats = (sync = true) => { markLocalStudyOwner(); localStorage.setItem(STATS_KEY, JSON.stringify(studyStats)); if (sync) triggerSync() }
-const resetLocalStudyData = () => {
-  Object.assign(studyStats, createDefaultStats())
-  todos.value = []
-  saveStats(false)
-  saveTodos(false)
-}
-const backupLocalStudyData = () => {
-  try {
-    localStorage.setItem('study_owner_mismatch_backup', JSON.stringify({
-      ownerId: getLocalStudyOwnerId(),
-      currentUserId: getCurrentStudyUserId(),
-      stats: studyStats,
-      todos: todos.value,
-      calendar: getCalendarData(),
-      createdAt: new Date().toISOString(),
-    }))
-  } catch {}
-}
+const saveStats = () => { localStorage.setItem(STATS_KEY, JSON.stringify(studyStats)) }
 // 页面常驻跨过午夜时，本地“今日”不会自己归零；每次累加前按真实日期校正一次
 const rollStudyDay = () => {
   const today = getToday()
@@ -875,123 +570,29 @@ const formatStudyTime = (seconds) => { const h = Math.floor(seconds / 3600); con
 const refreshPlayerList = () => { const ap = getAPlayerInstance(); if (ap) { ap.list.clear(); ap.list.add(songs.value) } }
 const applyPlaylist = async () => {
   const id = inputPlaylistId.value.trim()
-  if (!id) return
-  const p = selectedPlatform.value
-  const ok = await applyCustomPlaylist(p, id)
-  if (ok === null) return
-  if (!ok) { triggerSyncToastText('歌单加载失败', '检查一下歌单ID是否正确'); return }
-  refreshPlayerList()
-  const existing = customPlaylists.value.find(x => x.platform === p && x.playlistId === id)
-  addCustomPlaylist(p, id, existing ? '' : await fetchPlaylistName(p, id))
+  if (!id || selectedPlatform.value === 'local') return
+  await selectPlaylist({ platform: selectedPlatform.value, playlistId: id })
 }
-const resetPlaylist = async () => { inputPlaylistId.value = ''; await resetToLocal(); refreshPlayerList() }
-const applyRecommendPlaylist = async (item) => {
+const selectPlaylist = async (item) => {
+  if (musicLoading.value) return
+  if (item.platform !== 'local' && !hasMusicApi) { triggerSyncToastText('在线音乐暂不可用', '本站尚未启用在线音乐接口'); return }
+  selectedPlatform.value = item.platform
+  inputPlaylistId.value = item.playlistId
   const ok = await applyCustomPlaylist(item.platform, item.playlistId)
   if (ok === null) return
+  if (!ok) { triggerSyncToastText('歌单加载失败', '检查一下歌单ID和音乐接口配置'); return }
+  const existing = customPlaylists.value.find(saved => playlistKey(saved) === playlistKey(item))
+  addCustomPlaylist(item.platform, item.playlistId, item.name || existing?.name || `ID: ${item.playlistId}`)
   refreshPlayerList()
 }
-const applyCustomItem = (item) => {
-  selectedPlatform.value = item.platform; inputPlaylistId.value = item.playlistId
-  return applyRecommendPlaylist(item)
-}
-
-const keyOf = (item) => item.platform + '_' + item.playlistId
-
-const confirmingKey = ref('')
-let confirmTimer = null
-const removeCustomItem = (item) => {
-  const key = keyOf(item)
-  if (confirmingKey.value !== key) {
-    confirmingKey.value = key
-    clearTimeout(confirmTimer)
-    confirmTimer = setTimeout(() => { confirmingKey.value = '' }, 3000)
-    return
-  }
-  clearTimeout(confirmTimer)
-  confirmingKey.value = ''
-  removeCustomPlaylist(item.platform, item.playlistId)
-}
-
-const shareCurrentSong = () => {
+const useDefaultPlaylist = () => selectPlaylist({ platform: 'netease', playlistId: DEFAULT_PLAYLIST_ID, name: '原版默认歌单' })
+const resetPlaylist = async () => { inputPlaylistId.value = ''; selectedPlatform.value = 'local'; await resetToLocal(); refreshPlayerList() }
+const playLocalSong = async (index) => {
+  if (!songs.value.length) await loadSongs()
   const ap = getAPlayerInstance()
   if (!ap) return
-  const index = ap.list?.index ?? 0
-  const song = songs.value[index]
-  if (!song) return
-  const pn = playlistId.value === DEFAULT_PLAYLIST_ID
-    ? '默认歌单'
-    : (recommendPlaylists.find(r => r.platform === platform.value && r.playlistId === playlistId.value)?.name || '自定义歌单')
-  const payload = buildMusicShareMessage({
-    platform: platform.value,
-    playlistId: playlistId.value,
-    songIndex: index,
-    name: song.name || '',
-    cover: song.cover || '',
-    playlistName: pn,
-  })
-  if (sendChatMessage(payload)) {
-    triggerSyncToastText('已分享到聊天室', '')
-  }
-}
-
-const shareCountdownToChat = (c) => {
-  if (!c || !c.title || !c.date) return
-  const payload = buildCountdownShareMessage({ title: c.title, date: c.date })
-  if (payload && sendChatMessage(payload)) {
-    triggerSyncToastText('已分享到聊天室', '')
-  }
-}
-
-const findSongIndex = (list, songIndex, songName) => {
-  if (songIndex >= 0 && songIndex < list.length) {
-    if (!songName || list[songIndex].name === songName) return songIndex
-  }
-  if (songName) {
-    const match = list.findIndex(s => s.name === songName)
-    if (match >= 0) return match
-  }
-  return songIndex >= 0 && songIndex < list.length ? songIndex : 0
-}
-
-const playSharedSong = async ({ platform: targetPlatform, playlistId: targetId, songIndex, name } = {}) => {
-  if (!targetPlatform || !targetId || !Number.isFinite(songIndex)) return
-  if (!PLATFORMS.some(p => p.value === targetPlatform)) {
-    triggerSyncToastText('不支持的音乐平台', '')
-    return
-  }
-  const ap = getAPlayerInstance()
-  if (!ap) return
-
-  if (platform.value === targetPlatform && playlistId.value === targetId && songs.value.length > 0) {
-    ap.list.switch(findSongIndex(songs.value, songIndex, name))
-    ap.play()
-    return
-  }
-
-  const ok = await applyCustomPlaylist(targetPlatform, targetId)
-  if (ok === null) return
-  if (songs.value.length === 0) {
-    triggerSyncToastText('歌单不可用', '')
-    return
-  }
-  ap.list.clear()
-  ap.list.add(songs.value)
-  ap.list.switch(findSongIndex(songs.value, songIndex, name))
+  ap.list.switch(index)
   ap.play()
-}
-const getPlaylistUrl = (platform, id) => {
-  const urls = {
-    netease: `https://music.163.com/#/playlist?id=${id}`,
-    tencent: `https://y.qq.com/n/ryqq/playlist/${id}`,
-    kugou: `https://www.kugou.com/yy/special/single/${id}.html`,
-    kuwo: `http://www.kuwo.cn/playlist_detail/${id}`,
-    bilibili: `https://www.bilibili.com/audio/am${id}`
-  }
-  return urls[platform] || '#'
-}
-const getTagClass = (tag) => {
-  if (tag === '站长推荐') return 'tag-study'
-  return ''
 }
 
 const STATUS = { FOCUS: 'focus', BREAK: 'break', LONG_BREAK: 'longBreak' }
@@ -1027,10 +628,11 @@ const isRunning = ref(false)
 const currentStatus = ref(STATUS.FOCUS)
 const completedPomodoros = ref(0)
 const showSettings = ref(false)
+watch(showSettings, value => { setHoveringUI(value); emit('settings-change', value) })
 let preloadedAudio = null
 const currentTime = ref(new Date())
 const systemTime = computed(() => `${currentTime.value.getHours().toString().padStart(2, '0')}:${currentTime.value.getMinutes().toString().padStart(2, '0')}`)
-const startDate = new Date('2025-12-02T00:00:00')
+const startDate = new Date('2026-12-01T00:00:00')
 const runtimeDays = computed(() => Math.floor((currentTime.value - startDate) / (1000 * 60 * 60 * 24)))
 const runtimeHours = computed(() => Math.floor((currentTime.value - startDate) % (1000 * 60 * 60 * 24) / (1000 * 60 * 60)))
 const runtimeMinutes = computed(() => Math.floor((currentTime.value - startDate) % (1000 * 60 * 60) / (1000 * 60)))
@@ -1080,7 +682,7 @@ const updateMusicForPhaseTransition = (completedStatus, completedAt) => {
     if (ap) fadeMusicOut(ap, 2, { immediate })
     return
   }
-  if (pauseMusicDuringBreak.value && wasMusicPlayingBeforeBreak && ap) {
+  if (pauseMusicDuringBreak.value && wasMusicPlayingBeforeBreak && !props.microphoneActive && ap) {
     fadeMusicIn(ap, null, 2, { immediate })
   }
   wasMusicPlayingBeforeBreak = false
@@ -1115,21 +717,12 @@ const moveToNextPhase = (completedStatus, completedAt) => {
   updateMusicForPhaseTransition(completedStatus, completedAt)
 }
 
-watch(focusDuration, (newVal) => { if (timerMode.value === 'pomodoro' && currentStatus.value === STATUS.FOCUS && !isRunning.value) timeLeft.value = getPhaseDuration(STATUS.FOCUS); savePomodoroSettings(newVal, breakDuration.value, pauseMusicDuringBreak.value, hidePomodoroOnIdle.value, showHitokoto.value); triggerSync() })
-watch(breakDuration, (newVal) => { if (timerMode.value === 'pomodoro' && currentStatus.value !== STATUS.FOCUS && !isRunning.value) timeLeft.value = getPhaseDuration(currentStatus.value); savePomodoroSettings(focusDuration.value, newVal, pauseMusicDuringBreak.value, hidePomodoroOnIdle.value, showHitokoto.value); triggerSync() })
-watch([pauseMusicDuringBreak], () => { saveCurrentMusicPauseSettings(); triggerSync() })
-watch(hidePomodoroOnIdle, (newVal) => {
-  if (newVal) {
-    document.addEventListener('mousemove', handleGlobalMouseMove)
-  } else {
-    document.removeEventListener('mousemove', handleGlobalMouseMove)
-  }
-  saveCurrentMusicPauseSettings()
-  triggerSync()
-})
+watch(focusDuration, (newVal) => { if (timerMode.value === 'pomodoro' && currentStatus.value === STATUS.FOCUS && !isRunning.value) timeLeft.value = getPhaseDuration(STATUS.FOCUS); savePomodoroSettings(newVal, breakDuration.value, pauseMusicDuringBreak.value, hidePomodoroOnIdle.value, showHitokoto.value) })
+watch(breakDuration, (newVal) => { if (timerMode.value === 'pomodoro' && currentStatus.value !== STATUS.FOCUS && !isRunning.value) timeLeft.value = getPhaseDuration(currentStatus.value); savePomodoroSettings(focusDuration.value, newVal, pauseMusicDuringBreak.value, hidePomodoroOnIdle.value, showHitokoto.value) })
+watch([pauseMusicDuringBreak], () => { saveCurrentMusicPauseSettings() })
+watch(hidePomodoroOnIdle, () => { saveCurrentMusicPauseSettings() })
 watch(showHitokoto, () => {
   saveCurrentMusicPauseSettings()
-  triggerSync()
   if (showHitokoto.value) {
     showHitokotoAnimation.value = true
   }
@@ -1139,22 +732,15 @@ watch(pomodoroCount, (v) => {
   const c = clampPomodoroCount(v)
   if (c !== v) { pomodoroCount.value = c; return }
   saveTimerSettings(timerMode.value, c)
-  triggerSync()
 })
 watch(countdownDuration, (v) => {
   if (v === '' || v === null) return
   if (timerMode.value === 'countdown' && !isRunning.value) timeLeft.value = minToSec(v)
   saveTimerSettings(timerMode.value, pomodoroCount.value, v)
-  triggerSync()
 })
 watch(notificationVolume, () => { saveNotificationVolume(notificationVolume.value) })
 
-const setHitokoto = async () => {
-  currentHitokoto.value = getRandomQuote()
-  if (Math.random() < 0.5) return
-  const quote = await getRandomHitokotoFromApi()
-  if (quote) currentHitokoto.value = quote
-}
+const setHitokoto = () => { currentHitokoto.value = getRandomQuote() }
 
 const rotateHitokoto = () => {
   showHitokotoAnimation.value = false
@@ -1291,6 +877,7 @@ const preloadNotificationAudio = () => {
   } catch (e) {}
 }
 const startTimer = () => {
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()
   if (timerMode.value === 'stopwatch') {
     preloadNotificationAudio()
     stopwatchBase = stopwatchElapsed.value
@@ -1362,7 +949,6 @@ const switchMode = (mode) => {
   if (isRunning.value) pauseTimer()
   timerMode.value = mode
   saveTimerSettings(mode, pomodoroCount.value)
-  triggerSync()
   if (mode === 'stopwatch') {
     stopwatchElapsed.value = 0
     stopwatchBase = 0
@@ -1414,78 +1000,21 @@ const onUIMouseLeave = () => { setHoveringUI(false) }
 const onUITouchStart = () => { setHoveringUI(true) }
 const onUITouchEnd = () => { setHoveringUI(false) }
 
-onMounted(async () => {
-  if (isLoggedIn.value && !isTokenExpired()) {
-    try {
-      if (isLocalStudyOwnerMismatch()) {
-        backupLocalStudyData()
-        if (pushTimeout) {
-          clearTimeout(pushTimeout)
-          pushTimeout = null
-        }
-        const [remoteData, remoteCalendar] = await Promise.all([fetchRemoteData(), fetchCalendar()])
-        if (remoteData) {
-          applyRemoteData(remoteData)
-          if (!remoteData.settings) resetPomodoroSettings()
-        } else {
-          resetLocalStudyData()
-          resetPomodoroSettings()
-        }
-        setCalendarData(remoteCalendar)
-        markLocalStudyOwner()
-        clearTokenUserChanged()
-      } else {
-        if (!getLocalStudyOwnerId()) markLocalStudyOwner()
-        const { autoMerged, applyRemote } = await syncOnLogin(studyStats, todos.value, withCountdownsSettings())
-        if (applyRemote) applyRemoteData(applyRemote)
-        if (autoMerged) triggerSyncToast()
-
-        const remoteCalendar = await fetchCalendar()
-        const local = getCalendarData()
-        const allDates = new Set([...Object.keys(remoteCalendar.dailyLog || {}), ...Object.keys(local.dailyLog || {})])
-        const mergedLog = {}
-        for (const date of allDates) {
-          const r = remoteCalendar.dailyLog?.[date] || { studyTime: 0, pomodoros: 0 }
-          const l = local.dailyLog?.[date] || { studyTime: 0, pomodoros: 0 }
-          mergedLog[date] = {
-            studyTime: Math.max(r.studyTime || 0, l.studyTime || 0),
-            pomodoros: Math.max(r.pomodoros || 0, l.pomodoros || 0),
-          }
-        }
-        const allPlanDates = new Set([...Object.keys(remoteCalendar.plans || {}), ...Object.keys(local.plans || {})])
-        const mergedPlans = {}
-        for (const date of allPlanDates) {
-          const seen = new Set()
-          mergedPlans[date] = []
-          for (const plan of [...(local.plans?.[date] || []), ...(remoteCalendar.plans?.[date] || [])]) {
-            const key = plan?.id ?? JSON.stringify(plan)
-            if (!seen.has(key)) {
-              seen.add(key)
-              mergedPlans[date].push(plan)
-            }
-          }
-        }
-        setCalendarData({ dailyLog: mergedLog, plans: mergedPlans })
-        await pushCalendar(mergedLog, mergedPlans)
-      }
-    } catch (error) {
-      console.error('Study sync skipped:', error)
-    }
-  }
-
+onMounted(() => {
   setHitokoto()
   showHitokotoAnimation.value = true
-  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()
   timeInterval = setInterval(() => { currentTime.value = new Date() }, 1000)
   hitokotoInterval = setInterval(rotateHitokoto, 5 * 60 * 1000)
   document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 onUnmounted(() => {
+  pauseTimer()
   clearScheduledTick()
   if (timeInterval) clearInterval(timeInterval)
   if (hitokotoInterval) clearInterval(hitokotoInterval)
   if (syncToastTimer) { clearTimeout(syncToastTimer); syncToastTimer = null }
   if (todoTipTimer) clearTimeout(todoTipTimer)
+  if (playlistRemoveTimer) clearTimeout(playlistRemoveTimer)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 const handleVisibilityChange = () => {
@@ -1496,6 +1025,15 @@ const handleVisibilityChange = () => {
 </script>
 
 <style scoped>
+.local-data-note { color: rgba(255,255,255,.65); font-size: .82rem; line-height: 1.8; margin-bottom: 1.1rem; }
+.local-song-list { margin-top: 1rem; }
+.local-song-item { width: 100%; text-align: left; color: white; cursor: pointer; display: flex; align-items: center; gap: .6rem; padding: .8rem; font-family: inherit; }
+.local-song-item .recommend-name { flex: 1; min-width: 0; white-space: normal; }
+.local-song-artist { color: rgba(255,255,255,.5); font-size: .7rem; }
+.current-playlist-title { margin-top: 1.5rem; }
+.recommended-song-list { width: 100%; text-align: left; color: white; font: inherit; display: flex; flex-direction: column; gap: .45rem; padding: .8rem; cursor: pointer; }
+.playlist-container button:disabled { opacity: .4; cursor: not-allowed; }
+.online-indicator:focus-visible { outline: 2px solid #39c5bb; outline-offset: 4px; border-radius: 6px; }
 .pomodoro-floating-ui {
   position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 1001;
   display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
@@ -1974,7 +1512,8 @@ const handleVisibilityChange = () => {
 .feature-item { font-size: 0.85rem; color: rgba(255, 255, 255, 0.9); display: flex; align-items: center; gap: 0.4rem; }
 .check-icon { color: #4ecdc4; font-weight: bold; }
 
-.chat-tab-wrapper { display: flex; flex-direction: column; min-height: 420px; height: 100%; }
+.settings-content.settings-content-chat { display: flex; flex-direction: column; overflow: hidden; }
+.chat-tab-wrapper { display: flex; flex: 1; flex-direction: column; min-height: 0; height: 100%; }
 .chat-tab-wrapper :deep(.chat-container) { min-height: 0; }
 .chat-tab-wrapper :deep(.chat-messages-wrapper) { max-height: none; flex: 1; min-height: 0; }
 .chat-popout-placeholder {
@@ -2007,7 +1546,7 @@ const handleVisibilityChange = () => {
   .stat-item { padding: 0.8rem; }
   .stat-label { font-size: 0.85rem; }
   .stat-value { font-size: 1rem; }
-  .chat-tab-wrapper { min-height: 360px; }
+  .chat-tab-wrapper { min-height: 0; }
   .chat-popout-placeholder { min-height: 260px; padding: 2rem 1rem; }
 }
 .fade-enter-active, .fade-leave-active { transition: opacity 0.3s ease; }

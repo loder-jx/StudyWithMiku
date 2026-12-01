@@ -1,0 +1,46 @@
+services:
+  signal:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: server
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      ROOM_STATE_FILE: /data/room.json
+    volumes:
+      - room-state:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+      args:
+        VITE_METING_API: ${VITE_METING_API:-}
+    restart: unless-stopped
+    network_mode: host
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+  coturn:
+    image: coturn/coturn:4.6.3
+    profiles: [relay]
+    restart: "no"
+    network_mode: host
+    # Deliberately started only by quota-guard after firewall installation.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - 'exec turnserver -c /etc/turnserver.conf --static-auth-secret="$${TURN_SECRET}" --realm="$${TURN_REALM}" --external-ip="$${TURN_PUBLIC_IP}"'
+    env_file: .env
+    volumes:
+      - ./turnserver.conf:/etc/turnserver.conf:ro
+      - ./certs:/certs:ro
+volumes:
+  room-state:
+  caddy-data:
+  caddy-config:

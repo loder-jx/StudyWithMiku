@@ -1,36 +1,37 @@
 <template>
   <div class="app-container" @mousemove="onMouseMove" @mouseleave="onMouseLeave">
-    <video
-      v-for="(slot, i) in videoSlots"
-      :key="i"
-      :ref="el => (videoEls[i] = el)"
-      :class="['video-background', { show: i === shownSlot, 'video-background-focus-left-mobile': i === shownSlot && currentVideoName === '1.mp4' }]"
-      :src="slot.src"
-      autoplay
-      muted
-      loop
-      playsinline
-      webkit-playsinline
-      preload="auto"
-      @loadeddata="onVideoLoaded(i)"
-      @error="onVideoError(i)"
-      @stalled="onVideoStalled(i)"
-    ></video>
+    <div class="static-background" aria-hidden="true"></div>
+    <div v-if="bingUrl && backgroundMode === 'bing'" class="bing-background" :style="{ backgroundImage: `url('${bingUrl}')` }" aria-hidden="true"></div>
+    <video v-if="backgroundActive" ref="backgroundEl" class="video-background show" :class="{ 'video-background-focus-left-mobile': currentVideoIndex === 0 }"
+      :src="videos[currentVideoIndex]" autoplay muted loop playsinline preload="none" aria-hidden="true" @error="onBackgroundError"></video>
     <div class="overlay" :style="{ background: `rgba(0, 0, 0, ${overlayOpacity})` }"></div>
     <div class="content" :class="{ hidden: !showControls }">
       <h1 class="title">Study With Miku</h1>
       <p class="subtitle">Love by SHSHOUSE</p>
     </div>
-    <button class="switch-video-btn" @click="switchVideo" :class="{ hidden: !showControls }" @mouseenter="onUIMouseEnter" @mouseleave="onUIMouseLeave" @touchstart="onUITouchStart" @touchend="onUITouchEnd">
-      切换
+    <button class="switch-video-btn" @click="backgroundMenu = !backgroundMenu" :aria-expanded="backgroundMenu" aria-label="选择背景" :class="{ hidden: !showControls }" @mouseenter="onUIMouseEnter" @mouseleave="onUIMouseLeave" @touchstart="onUITouchStart" @touchend="onUITouchEnd">
+      切换背景
     </button>
+    <div v-if="backgroundMenu" class="background-menu" @mouseenter="onUIMouseEnter" @mouseleave="onUIMouseLeave">
+      <button type="button" :class="{ selected: backgroundMode === 'bing' }" @click="chooseBackground('bing')">Bing 每日一图</button>
+      <button type="button" :class="{ selected: backgroundMode === 'static' }" @click="chooseBackground(null)">静态背景 · 省流</button>
+      <button v-for="(_, i) in videos" :key="i" type="button" :class="{ selected: backgroundMode === 'video' && currentVideoIndex === i }" @click="chooseBackground(i)">Miku 动态背景 {{ i + 1 }}</button>
+      <p v-if="mobileMeeting">手机通话时会暂停动态背景</p>
+    </div>
     
     <button class="fullscreen-btn" @click="toggleFullscreen" :class="{ hidden: !showControls }" @mouseenter="onUIMouseEnter" @mouseleave="onUIMouseLeave" @touchstart="onUITouchStart" @touchend="onUITouchEnd">
       {{ isFullscreen ? '退出全屏' : '全屏' }}
     </button>
     
     <!-- 番茄钟！＞﹏＜ -->
-    <PomodoroTimer :showControls="showControls" />
+    <PomodoroTimer :showControls="showControls" :room-count="room.members.length" :room-joined="room.joined" :room-connected="room.status === '已连接'" :microphone-active="room.mic" @open-room="openRoom" @settings-change="settingsOpen = $event">
+      <template #room-chat="{ openRoom: showRoom }"><RoomChat :room="room" @join="showRoom" /></template>
+    </PomodoroTimer>
+
+    <button type="button" ref="roomLauncher" class="room-launcher" :class="{ joined: room.joined }" :aria-expanded="roomVisible" @click="roomVisible ? closeRoom() : openRoom()" @mouseenter="onUIMouseEnter" @mouseleave="onUIMouseLeave" title="打开多人自习室">
+      <UsersRound :size="18" :stroke-width="1.6" /><span>{{ room.joined ? `自习室 ${room.members.length}/6` : '多人自习' }}</span><span v-if="room.joined" class="launcher-status" :class="{ connected: room.status === '已连接' }"></span>
+    </button>
+    <PrivateStudyRoom :room="room" :visible="roomVisible" @close="closeRoom" @ui-enter="onUIMouseEnter" @ui-leave="onUIMouseLeave" />
     
     <!-- APlayer 播放器 -->
     <div id="aplayer" class="aplayer-container"></div>
@@ -42,15 +43,33 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
+import { computed, ref, reactive, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useFullscreen } from '@vueuse/core'
 import 'aplayer/dist/APlayer.min.css'
-import { preloadVideos } from './utils/cache.js'
+import { UsersRound } from 'lucide-vue-next'
+import { useRoom } from './room/useRoom.js'
+import PrivateStudyRoom from './components/PrivateStudyRoom.vue'
+import RoomChat from './components/RoomChat.vue'
 import { setAPlayerInstance, setHoveringUI, isHoveringUI } from './utils/eventBus.js'
 import { useMusic } from './composables/useMusic.js'
 import { useCrossfade } from './composables/useCrossfade.js'
-import { getVideoIndex, saveVideoIndex, getMusicIndex, saveMusicIndex } from './utils/userSettings.js'
+import { getVideoIndex, saveVideoIndex, getMusicIndex, saveMusicIndex, getOverlayOpacity } from './utils/userSettings.js'
 import PomodoroTimer from './components/PomodoroTimer.vue'
+
+const room = reactive(useRoom())
+const roomVisible = ref(!!room.invite)
+const roomLauncher = ref(null)
+const settingsOpen = ref(false)
+const overlayOpacity = ref(getOverlayOpacity())
+const openRoom = () => { roomVisible.value = true; showControls.value = true; document.body.style.cursor = 'default' }
+const closeRoom = async () => {
+  roomVisible.value = false
+  room.setFocus(null)
+  if (!room.joined && !room.connecting) room.leave()
+  setHoveringUI(false)
+  await nextTick()
+  roomLauncher.value?.focus({ preventScroll: true })
+}
 
 const APLAYER_SETTINGS_KEY = 'aplayer_settings'
 
@@ -97,7 +116,7 @@ const startHideTimer = () => {
     clearTimeout(inactivityTimer.value)
   }
   inactivityTimer.value = setTimeout(() => {
-    if (!isHoveringUI.value) {
+    if (!isHoveringUI.value && !roomVisible.value && !settingsOpen.value && !backgroundMenu.value) {
       showControls.value = false
       document.body.style.cursor = 'none'
     }
@@ -111,7 +130,7 @@ const onMouseMove = () => {
 }
 
 const onMouseLeave = () => {
-  if (!isHoveringUI.value) {
+  if (!isHoveringUI.value && !roomVisible.value && !settingsOpen.value && !backgroundMenu.value) {
     showControls.value = false
     document.body.style.cursor = 'none'
   }
@@ -141,68 +160,64 @@ const onUITouchEnd = () => {
   startHideTimer()
 }
 
-const videoEls = []
-const video2Name = '2.mp4'
-
+// Preserve the original full-screen background, but load only the selected video.
 const videos = [
-  '/1.mp4',
-  `/${video2Name}`,
-  '/3.mp4'
+  'https://study.mikumod.com/1.mp4',
+  'https://study.mikumod.com/2.mp4',
+  'https://study.mikumod.com/3.mp4',
 ]
-
 const savedVideoIndex = getVideoIndex()
-const currentVideoIndex = ref(savedVideoIndex < videos.length ? savedVideoIndex : 0)
-const videoSlots = ref([
-  { src: videos[currentVideoIndex.value], ready: false },
-  { src: '', ready: false }
-])
-const activeSlot = ref(0)
-const shownSlot = ref(0)
-const VIDEO_FADE_MS = 400
-const currentVideoName = computed(() => {
-  const src = videoSlots.value[activeSlot.value].src
-  return src.split('/').pop()?.split('?')[0] || ''
-})
-let videoSwitching = false
-let videoStalledTimer = null
-
-const applyVideoSwitch = () => {
-  if (videoSwitching) return
-  videoSwitching = true
-  const prevIdx = activeSlot.value
-  const nextIdx = prevIdx === 0 ? 1 : 0
-  const prevEl = videoEls[prevIdx]
-  activeSlot.value = nextIdx
-  shownSlot.value = -1
-  setTimeout(() => {
-    prevEl?.pause()
-    shownSlot.value = nextIdx
-    videoEls[nextIdx]?.play().catch(() => {})
-    setTimeout(() => {
-      videoSwitching = false
-      const idle = videoSlots.value[activeSlot.value === 0 ? 1 : 0]
-      const nextUrl = videos[(currentVideoIndex.value + 1) % videos.length]
-      if (idle.src !== nextUrl) {
-        idle.src = nextUrl
-        idle.ready = false
-      }
-    }, VIDEO_FADE_MS)
-  }, VIDEO_FADE_MS)
-}
-
-const switchVideo = () => {
-  if (videoSwitching) return
-  const nextIndex = (currentVideoIndex.value + 1) % videos.length
-  currentVideoIndex.value = nextIndex
-  saveVideoIndex(nextIndex)
-  const nextUrl = videos[nextIndex]
-  const idle = videoSlots.value[activeSlot.value === 0 ? 1 : 0]
-  if (idle.src !== nextUrl) {
-    idle.src = nextUrl
-    idle.ready = false
+const currentVideoIndex = ref(savedVideoIndex >= 0 && savedVideoIndex < videos.length ? savedVideoIndex : 0)
+const storedBackgroundMode = localStorage.getItem('private_room_background_mode')
+const legacyDynamic = localStorage.getItem('private_room_dynamic_background')
+const initialBackgroundMode = ['bing', 'static', 'video'].includes(storedBackgroundMode)
+  ? storedBackgroundMode
+  : legacyDynamic === 'true' ? 'video' : legacyDynamic === 'false' ? 'static' : 'bing'
+const backgroundMode = ref(initialBackgroundMode)
+const bingUrl = ref('')
+const loadBingWallpaper = async () => {
+  const today = new Date().toDateString()
+  try {
+    const cached = JSON.parse(localStorage.getItem('bing_wallpaper_cache') || 'null')
+    if (cached && cached.date === today && cached.url) { bingUrl.value = cached.url; return }
+  } catch { /* ignore corrupted cache */ }
+  try {
+    const res = await fetch('https://v2.xxapi.cn/api/bing')
+    const json = await res.json()
+    if (json.code !== 200 || !json.data) throw new Error(json.msg || 'bing api error')
+    // 接口返回 http 链接，升级为 https 避免混合内容被浏览器拦截
+    const url = String(json.data).replace(/^http:\/\//i, 'https://')
+    await new Promise((resolve, reject) => { const img = new Image(); img.onload = resolve; img.onerror = reject; img.src = url })
+    bingUrl.value = url
+    localStorage.setItem('bing_wallpaper_cache', JSON.stringify({ date: today, url }))
+  } catch {
+    if (backgroundMode.value === 'bing') showAudioErrorToast('Bing 壁纸暂时无法加载，已显示默认背景。')
   }
-  if (idle.ready) applyVideoSwitch()
 }
+const backgroundMenu = ref(false)
+const backgroundEl = ref(null)
+const mobileMeeting = computed(() => isMobile && room.joined)
+const pageVisible = ref(document.visibilityState === 'visible')
+const backgroundActive = computed(() => backgroundMode.value === 'video' && !mobileMeeting.value && pageVisible.value)
+const chooseBackground = (choice) => {
+  if (choice === 'bing') {
+    backgroundMode.value = 'bing'
+    if (!bingUrl.value) loadBingWallpaper()
+  } else if (choice === null) {
+    backgroundMode.value = 'static'
+  } else {
+    backgroundMode.value = 'video'
+    currentVideoIndex.value = choice; saveVideoIndex(choice)
+  }
+  localStorage.setItem('private_room_background_mode', backgroundMode.value)
+  backgroundMenu.value = false
+}
+const onBackgroundError = () => {
+  backgroundMode.value = 'static'
+  localStorage.setItem('private_room_background_mode', 'static')
+  showAudioErrorToast('背景视频暂时无法加载，已切换为静态背景。')
+}
+if (backgroundMode.value === 'bing') loadBingWallpaper()
 
 const aplayer = ref(null)
 const aplayerInitialized = ref(false)
@@ -211,6 +226,8 @@ const { setupCrossfade, cleanup: cleanupCrossfade } = useCrossfade()
 
 const audioErrorToast = ref('')
 let audioErrorToastTimer = null
+let disposed = false
+let handleMediaKeys = null
 const showAudioErrorToast = (text) => {
   audioErrorToast.value = text
   if (audioErrorToastTimer) clearTimeout(audioErrorToastTimer)
@@ -303,53 +320,15 @@ const syncMediaSessionThrottled = () => {
 }
 
 const handleMediaSessionVisibilityChange = () => {
-  if (document.visibilityState === 'visible') syncMediaSession(true)
+  pageVisible.value = document.visibilityState === 'visible'
+  if (pageVisible.value) syncMediaSession(true)
 }
 
-const onVideoLoaded = (slotIndex) => {
-  const slot = videoSlots.value[slotIndex]
-  slot.ready = true
-  if (slotIndex !== activeSlot.value) {
-    if (slot.src === videos[currentVideoIndex.value]) {
-      applyVideoSwitch()
-    } else {
-      videoEls[slotIndex]?.pause()
-    }
-    return
-  }
-  if (videoStalledTimer) { clearTimeout(videoStalledTimer); videoStalledTimer = null }
-  const video = videoEls[slotIndex]
-  if (video) {
-    video.play().catch(() => {})
-    videoStalledTimer = setTimeout(() => {
-      if (video && video.currentTime < 0.5) {
-        console.warn('视频播放异常，自动切换')
-        switchVideo()
-      }
-    }, 3000)
-  }
-}
-const onVideoError = (slotIndex) => {
-  const slot = videoSlots.value[slotIndex]
-  if (!slot.src) return
-  slot.ready = false
-  if (slotIndex === activeSlot.value) {
-    console.error('当前背景加载失败，切换到下一个')
-    switchVideo()
-  } else {
-    console.error('预载的背景加载失败，清空待重试')
-    slot.src = ''
-  }
-}
-const onVideoStalled = (slotIndex) => {
-  const video = videoEls[slotIndex]
-  if (slotIndex !== activeSlot.value || !video || video.currentTime >= 0.5) return
-  console.warn('视频卡住，尝试切换')
-  setTimeout(() => {
-    const el = videoEls[slotIndex]
-    if (el && el.currentTime < 0.5 && slotIndex === activeSlot.value) switchVideo()
-  }, 5000)
-}
+watch(() => room.mic, value => { if (value) aplayer.value?.pause() })
+watch([roomVisible, settingsOpen], ([roomOpen, settings]) => {
+  if (roomOpen || settings) { showControls.value = true; document.body.style.cursor = 'default' }
+  else startHideTimer()
+})
 
 // 监听显示/隐藏状态变化
 watch(showControls, (newValue) => {
@@ -371,14 +350,6 @@ watch(showControls, (newValue) => {
 })
 
 onMounted(() => {
-  const preloadAllVideos = async () => {
-    try {
-      await preloadVideos(videos.filter(u => u !== videoSlots.value[0].src))
-      console.log('所有视频预加载完成')
-    } catch (error) {
-      console.error('视频预加载失败:', error)
-    }
-  }
   let APlayerCtor = null
   const loadAPlayer = async () => {
     try {
@@ -386,7 +357,7 @@ onMounted(() => {
         const mod = await import('aplayer')
         APlayerCtor = mod.default
       }
-      await initAPlayer()
+      if (!disposed) await initAPlayer()
     } catch (error) {
       console.error('加载 APlayer 资源失败:', error)
     }
@@ -405,7 +376,7 @@ onMounted(() => {
       theme: '#2980b9',
       loop: savedSettings.loop,
       order: savedSettings.order,
-      preload: 'auto',
+      preload: 'none',
       volume: savedSettings.volume,
       mutex: false,
       listFolded: savedSettings.listFolded,
@@ -514,7 +485,7 @@ onMounted(() => {
       }
     }
     
-    const handleMediaKeys = (e) => {
+    handleMediaKeys = (e) => {
       if (!aplayer.value) return
       const activeElement = document.activeElement
       const isInput = activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA' || activeElement.isContentEditable
@@ -554,24 +525,49 @@ onMounted(() => {
     }
   }
   document.addEventListener('visibilitychange', handleMediaSessionVisibilityChange)
-  preloadAllVideos()
   loadAPlayer()
 })
 
 onUnmounted(() => {
+  disposed = true
+  clearTimeout(inactivityTimer.value)
+  clearTimeout(audioErrorToastTimer)
+  if (handleMediaKeys) window.removeEventListener('keydown', handleMediaKeys)
+  setAPlayerInstance(null)
+  setHoveringUI(false)
+  document.body.style.cursor = ''
   document.removeEventListener('visibilitychange', handleMediaSessionVisibilityChange)
   if (aplayer.value) {
     cleanupCrossfade(aplayer.value)
     aplayer.value.destroy()
+    aplayer.value = null
   }
 })
 </script>
 
 <style scoped>
+.static-background { position: absolute; inset: 0; background: #263636 url('/kawaii.jpg') center / cover no-repeat; z-index: 1; }
+.bing-background { position: absolute; inset: 0; background-position: center; background-size: cover; background-repeat: no-repeat; z-index: 1; animation: bing-fade-in .6s ease; }
+@keyframes bing-fade-in { from { opacity: 0; } to { opacity: 1; } }
+.background-menu { position: fixed; top: 65px; left: 20px; z-index: 1501; width: 200px; padding: 7px; background: rgba(25,27,34,.7); border: 1px solid rgba(255,255,255,.2); border-radius: 10px; backdrop-filter: blur(24px); }
+.background-menu button { display: block; width: 100%; border: none; color: rgba(255,255,255,.7); text-align: left; padding: 10px; border-radius: 6px; background: transparent; cursor: pointer; font: inherit; font-size: .75rem; }
+.background-menu button:hover, .background-menu button.selected { background: rgba(255,255,255,.1); color: white; }
+.background-menu p { color: #ffffff70; font-size: .65rem; line-height: 1.6; padding: 8px 10px; }
+.room-launcher { position: fixed; bottom: 28px; right: 24px; z-index: 1501; display: flex; align-items: center; gap: 9px; background: rgba(255,255,255,.1); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: white; padding: 12px 17px; border: 1px solid rgba(255,255,255,.25); border-radius: 12px; cursor: pointer; font: inherit; font-size: .8rem; transition: background .2s, border-color .2s; box-shadow: 0 4px 20px #00000015; }
+.room-launcher:hover { background: rgba(255,255,255,.18); }
+.room-launcher.joined { border-color: rgba(57,197,187,.45); }
+.launcher-status { height: 6px; width: 6px; background: #eac48a; border-radius: 50%; }
+.launcher-status.connected { background: #66d9ac; box-shadow: 0 0 7px #66d9ac50; }
+.room-launcher:focus-visible, .background-menu button:focus-visible { outline: 2px solid #39c5bb; outline-offset: 3px; }
+@media (max-width: 490px) {
+  .background-menu { top: auto; bottom: 158px; left: 20px; }
+  .room-launcher { bottom: calc(26px + env(safe-area-inset-bottom)); right: 18px; padding: 11px 13px; }
+}
 .app-container {
   position: relative;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 .fade-enter-active,
@@ -620,6 +616,8 @@ onUnmounted(() => {
   z-index: 3;
   transition: opacity 0.3s ease;
 }
+
+.content { pointer-events: none; }
 
 .content.hidden {
   opacity: 0;

@@ -1,0 +1,18 @@
+[Unit]
+Description=Miku TURN quota guard
+After=network-online.target docker.service
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/study-with-miku/deploy
+EnvironmentFile=/opt/study-with-miku/deploy/.env
+ExecStart=/usr/bin/python3 /opt/study-with-miku/deploy/quota-guard.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
