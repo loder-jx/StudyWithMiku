@@ -2,12 +2,15 @@ import { ref, shallowRef, reactive, onBeforeUnmount } from 'vue'
 import { MediaRoom } from './media.js'
 import { CHAT_RETENTION_MS, CHAT_MESSAGE_LIMIT } from '../../shared/chatPolicy.js'
 import { normalizeVideoSettings, captureConstraints } from './videoSettings.js'
+import { roomApi, roomRequest, roomError } from './api.js'
 
-const errors = { ROOM_FULL: '房间已满（最多 6 人），请稍后再试。', INVALID_INVITE: '邀请无效、已撤销或已过期。', SESSION_EXPIRED: '会话已过期，请使用邀请重新进入。', RATE_LIMIT: '操作过于频繁，请稍后重试。', INVALID_NICKNAME: '请输入 1–24 字的昵称。' }
 export function useRoom() {
-  const api = (import.meta.env.VITE_ROOM_API || location.origin).replace(/\/$/, '')
+  const api = roomApi
+  const hashParams = new URLSearchParams(location.hash.slice(1))
   const nickname = ref(localStorage.getItem('room_nickname') || '')
-  const invite = ref(new URLSearchParams(location.hash.slice(1)).get('invite') || '')
+  const invite = ref(hashParams.get('invite') || '')
+  const roomNumber = ref(hashParams.get('room') || (invite.value ? '' : sessionStorage.getItem(`room_last_number:${api}`)) || '')
+  const currentRoom = ref(null)
   const members = ref([]), chat = ref([]), status = ref('未加入'), error = ref(''), id = ref('')
   const streams = reactive({}), diagnostics = reactive({}), localStream = shallowRef(null)
   const mic = ref(false), camera = ref(false), audioOnly = ref(false), muted = ref(false), joined = ref(false), connecting = ref(false), focus = ref(null)
@@ -17,14 +20,13 @@ export function useRoom() {
   const videoSettings = reactive(normalizeVideoSettings(savedVideo))
   const videoSettingsBusy = ref(false)
   let ws, media, reconnect, heartbeat, refresh, lastPong = 0, attempts = 0, active = false, generation = 0
-  let token = sessionStorage.getItem('room_session') || ''
+  let connectionNumber = roomNumber.value.trim() || 'friends'
+  const sessionKey = number => number === 'friends' ? 'room_session' : `room_session:${api}:${number}`
+  let token = sessionStorage.getItem(sessionKey(connectionNumber)) || ''
   let deviceOperation = Promise.resolve()
-  function showError(e) { error.value = errors[e.message] || e.message || '连接失败，请重试。' }
+  function showError(e) { error.value = roomError(e) }
   async function post(path, body = {}) {
-    const response = await fetch(`${api}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
-    const result = await response.json()
-    if (!response.ok) throw new Error(result.error)
-    return result
+    return roomRequest(`${path}?room=${encodeURIComponent(connectionNumber)}`, body, token)
   }
   function send(data) {
     if (ws?.readyState !== WebSocket.OPEN) return false
@@ -32,8 +34,10 @@ export function useRoom() {
   }
   function publish() { send({ type: 'state', mic: mic.value, camera: camera.value, audioOnly: audioOnly.value }) }
   async function credentials() {
+    const current = generation, target = media
     const result = await post('/api/rtc/credentials')
-    if (media) media.setIce(result.iceServers)
+    if (current !== generation || target !== media) return
+    if (target) target.setIce(result.iceServers)
     relay.value = result.relayAvailable
   }
   function syncMembers(list) {
@@ -47,35 +51,49 @@ export function useRoom() {
     const current = ++generation
     status.value = '连接中'; connecting.value = true
     const url = new URL(`${api}/api/room/ws`); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    url.searchParams.set('room', connectionNumber)
     const socket = ws = new WebSocket(url)
     let incoming = Promise.resolve()
-    socket.onopen = () => { lastPong = Date.now(); send({ type: 'auth', token }) }
+    socket.onopen = () => {
+      if (current !== generation || !active) { socket.close(); return }
+      lastPong = Date.now(); socket.send(JSON.stringify({ type: 'auth', token }))
+    }
     socket.onmessage = event => {
       incoming = incoming.then(async () => {
         if (current !== generation || !active) return
         if (event.data === 'pong') { lastPong = Date.now(); return }
         const data = JSON.parse(event.data)
         if (data.type === 'welcome') {
+          currentRoom.value = data.room || null
           id.value = data.id; chat.value = data.chat; joined.value = true; connecting.value = false; attempts = 0; status.value = '已连接'
           if (!media) media = new MediaRoom({ id: data.id, send, onStreams: (key, value) => { streams[key] = value }, onStatus: (key, value) => { diagnostics[key] = { ...diagnostics[key], ...value } }, onLocal: value => { localStream.value = value }, onError: showError })
           await media.setVideoSettings(videoSettings)
+          if (current !== generation || !active) return
           await credentials()
+          if (current !== generation || !active) return
           // Local preview tracks transfer into the established media session.
           for (const track of localStream.value?.getTracks() || []) if (media.tracks[track.kind] !== track) await media.setTrack(track.kind, track)
           await media.setAudioOnly(audioOnly.value)
+          if (current !== generation || !active) return
           syncMembers(data.members); media.setFocus(focus.value); media.recover(); publish()
           clearInterval(refresh); refresh = setInterval(() => void credentials().catch(showError), 40 * 60000)
-        } else if (data.type === 'members') syncMembers(data.members)
+        } else if (data.type === 'room') currentRoom.value = data.room
+        else if (data.type === 'members') syncMembers(data.members)
         else if (data.type === 'signal') await media?.signal(data)
         else if (data.type === 'quality') await media?.quality(data.from, data.level)
         else if (data.type === 'chat') chat.value = [...chat.value.filter(m => m.at > Date.now() - CHAT_RETENTION_MS), data.message].slice(-CHAT_MESSAGE_LIMIT)
-        else if (data.type === 'error') { showError(new Error(data.code)); if (['ROOM_FULL', 'SESSION_EXPIRED', 'UNAUTHORIZED'].includes(data.code)) leave() }
+        else if (data.type === 'error') {
+          showError(new Error(data.code))
+          if (['ROOM_FULL', 'SESSION_EXPIRED', 'UNAUTHORIZED', 'ROOM_NOT_FOUND', 'ROOM_DESTROYED', 'ROOM_EXPIRED', 'ROOM_ACCESS_CHANGED'].includes(data.code)) {
+            sessionStorage.removeItem(sessionKey(connectionNumber)); token = ''; leave()
+          }
+        }
       }).catch(showError)
     }
     socket.onclose = event => {
       if (current !== generation) return
       clearInterval(heartbeat); clearInterval(refresh); connecting.value = false
-      if ([4001, 4002].includes(event.code)) { if (!error.value) error.value = event.code === 4002 ? '此会话已在另一个页面连接。' : '会话失效，请重新使用邀请进入。'; sessionStorage.removeItem('room_session'); token = ''; leave(); return }
+      if ([4001, 4002].includes(event.code)) { if (!error.value) error.value = event.code === 4002 ? '此会话已在另一个页面连接。' : '会话失效，请重新进入。'; sessionStorage.removeItem(sessionKey(connectionNumber)); token = ''; leave(); return }
       if (active) {
         // Other members discard this connection when the reserved seat becomes
         // offline. Rebuild both sides on welcome rather than waiting for ICE timeout.
@@ -96,13 +114,34 @@ export function useRoom() {
   async function enter() {
     if (active || connecting.value) return
     connecting.value = true; error.value = ''
+    const current = ++generation
     try {
-      const result = await post('/api/session', { nickname: nickname.value, ...(invite.value ? { invite: invite.value } : { resume: token }) })
-      token = result.token; sessionStorage.setItem('room_session', token); localStorage.setItem('room_nickname', nickname.value)
+      const number = roomNumber.value.trim()
+      if (number && !/^\d{8}$/.test(number)) throw new Error('INVALID_ROOM_NUMBER')
+      connectionNumber = number || 'friends'
+      token = sessionStorage.getItem(sessionKey(connectionNumber)) || ''
+      if (!number && !invite.value && !token) throw new Error('INVALID_ROOM_NUMBER')
+      const payload = { nickname: nickname.value, ...(invite.value ? { invite: invite.value.trim() } : { resume: token }) }
+      let result
+      try { result = await post('/api/session', payload) }
+      catch (e) {
+        if (e.message !== 'SESSION_EXPIRED' || !token || current !== generation) throw e
+        sessionStorage.removeItem(sessionKey(connectionNumber)); token = ''
+        result = await post('/api/session', { nickname: nickname.value })
+      }
+      if (current !== generation) return
+      token = result.token; currentRoom.value = result.room || null
+      sessionStorage.setItem(sessionKey(connectionNumber), token); sessionStorage.setItem(`room_last_number:${api}`, number); localStorage.setItem('room_nickname', nickname.value)
       const hash = new URLSearchParams(location.hash.slice(1)); hash.delete('invite')
+      if (number) hash.set('room', number)
+      else hash.delete('room')
       history.replaceState(null, '', location.pathname + location.search + (hash.size ? `#${hash}` : '')); invite.value = ''
       active = true; connect()
-    } catch (e) { connecting.value = false; showError(e) }
+    } catch (e) { if (current === generation) { connecting.value = false; showError(e) } }
+  }
+  function selectRoom(number, credential = '') {
+    if ((active || connecting.value) && connectionNumber === number) return
+    leave(); roomNumber.value = number; invite.value = credential; error.value = ''
   }
   async function enumerate() { devices.value = await navigator.mediaDevices?.enumerateDevices() || [] }
   async function device(kind, enable) {
@@ -166,7 +205,7 @@ export function useRoom() {
     media?.close(); media = null
     for (const track of localStream.value?.getTracks() || []) track.stop()
     localStream.value = null; mic.value = false; camera.value = false; joined.value = false; connecting.value = false
-    members.value = []; chat.value = []; status.value = '未加入'
+    members.value = []; chat.value = []; currentRoom.value = null; status.value = '未加入'
     for (const key of Object.keys(streams)) delete streams[key]
     for (const key of Object.keys(diagnostics)) delete diagnostics[key]
   }
@@ -179,5 +218,5 @@ export function useRoom() {
   document.addEventListener('visibilitychange', recover); window.addEventListener('online', recover)
   onBeforeUnmount(() => { leave(); navigator.mediaDevices?.removeEventListener('devicechange', enumerate); document.removeEventListener('visibilitychange', recover); window.removeEventListener('online', recover) })
   void enumerate().catch(() => {})
-  return { nickname, invite, members, chat, status, error, id, streams, diagnostics, localStream, mic, camera, audioOnly, muted, joined, connecting, focus, devices, micDevice, cameraDevice, relay, videoSettings, videoSettingsBusy, setVideoSettings, enter, leave, device, setAudioOnly, setFocus, send, recover }
+  return { nickname, invite, roomNumber, currentRoom, selectRoom, members, chat, status, error, id, streams, diagnostics, localStream, mic, camera, audioOnly, muted, joined, connecting, focus, devices, micDevice, cameraDevice, relay, videoSettings, videoSettingsBusy, setVideoSettings, enter, leave, device, setAudioOnly, setFocus, send, recover }
 }

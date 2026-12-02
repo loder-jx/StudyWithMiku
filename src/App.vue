@@ -24,14 +24,16 @@
     </button>
     
     <!-- 番茄钟！＞﹏＜ -->
-    <PomodoroTimer :showControls="showControls" :room-count="room.members.length" :room-joined="room.joined" :room-connected="room.status === '已连接'" :microphone-active="room.mic" @open-room="openRoom" @settings-change="settingsOpen = $event">
+    <PomodoroTimer ref="timerPanel" :showControls="showControls" :room-count="room.members.length" :room-joined="room.joined" :room-connected="room.status === '已连接'" :microphone-active="room.mic" @open-room="openRoom" @settings-change="settingsOpen = $event">
       <template #room-chat="{ openRoom: showRoom }"><RoomChat :room="room" @join="showRoom" /></template>
+      <template #room-settings="{ openRoom: showRoom }"><RoomSettings :directory="directory" :room="room" @select="(number, invite) => { room.selectRoom(number, invite); showRoom() }" /></template>
+      <template #room-lobby="{ openRoom: showRoom }"><RoomLobby :directory="directory" :room="room" @select="number => { room.selectRoom(number); showRoom() }" /></template>
     </PomodoroTimer>
 
     <button type="button" ref="roomLauncher" class="room-launcher" :class="{ joined: room.joined }" :aria-expanded="roomVisible" @click="roomVisible ? closeRoom() : openRoom()" @mouseenter="onUIMouseEnter" @mouseleave="onUIMouseLeave" title="打开多人自习室">
       <UsersRound :size="18" :stroke-width="1.6" /><span>{{ room.joined ? `自习室 ${room.members.length}/6` : '多人自习' }}</span><span v-if="room.joined" class="launcher-status" :class="{ connected: room.status === '已连接' }"></span>
     </button>
-    <PrivateStudyRoom :room="room" :visible="roomVisible" @close="closeRoom" @ui-enter="onUIMouseEnter" @ui-leave="onUIMouseLeave" />
+    <PrivateStudyRoom :room="room" :directory="directory" :visible="roomVisible" @close="closeRoom" @settings="openRoomSettings" @ui-enter="onUIMouseEnter" @ui-leave="onUIMouseLeave" />
     
     <!-- APlayer 播放器 -->
     <div id="aplayer" class="aplayer-container"></div>
@@ -48,8 +50,11 @@ import { useFullscreen } from '@vueuse/core'
 import 'aplayer/dist/APlayer.min.css'
 import { UsersRound } from 'lucide-vue-next'
 import { useRoom } from './room/useRoom.js'
+import { useRoomDirectory } from './room/useRoomDirectory.js'
 import PrivateStudyRoom from './components/PrivateStudyRoom.vue'
 import RoomChat from './components/RoomChat.vue'
+import RoomSettings from './components/RoomSettings.vue'
+import RoomLobby from './components/RoomLobby.vue'
 import { setAPlayerInstance, setHoveringUI, isHoveringUI } from './utils/eventBus.js'
 import { useMusic } from './composables/useMusic.js'
 import { useCrossfade } from './composables/useCrossfade.js'
@@ -57,11 +62,14 @@ import { getVideoIndex, saveVideoIndex, getMusicIndex, saveMusicIndex, getOverla
 import PomodoroTimer from './components/PomodoroTimer.vue'
 
 const room = reactive(useRoom())
-const roomVisible = ref(!!room.invite)
+const directory = reactive(useRoomDirectory())
+const timerPanel = ref(null)
+const roomVisible = ref(!!room.invite || new URLSearchParams(location.hash.slice(1)).has('room'))
 const roomLauncher = ref(null)
 const settingsOpen = ref(false)
 const overlayOpacity = ref(getOverlayOpacity())
 const openRoom = () => { roomVisible.value = true; showControls.value = true; document.body.style.cursor = 'default' }
+const openRoomSettings = () => { roomVisible.value = false; timerPanel.value?.openRoomSettings() }
 const closeRoom = async () => {
   roomVisible.value = false
   room.setFocus(null)

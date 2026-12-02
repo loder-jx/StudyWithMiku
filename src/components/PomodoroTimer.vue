@@ -59,6 +59,12 @@
               <button class="nav-item" @click="openRoom">
                 <UsersRound :size="16" class="nav-icon" />多人自习
               </button>
+              <button class="nav-item" :class="{ active: currentTab === 'room-lobby' }" @click="currentTab = 'room-lobby'">
+                <LayoutGrid :size="16" class="nav-icon" />房间大厅
+              </button>
+              <button class="nav-item" :class="{ active: currentTab === 'room-settings' }" @click="currentTab = 'room-settings'">
+                <Settings2 :size="16" class="nav-icon" />房间设置
+              </button>
               <button class="nav-item" :class="{ active: currentTab === 'chat' }" @click="currentTab = 'chat'">
                 <MessageSquare :size="16" class="nav-icon" />房间聊天
               </button>
@@ -264,6 +270,12 @@
                 </div>
               </div>
 
+              <div v-else-if="currentTab === 'room-settings'" key="room-settings">
+                <slot name="room-settings" :open-room="openRoom" />
+              </div>
+              <div v-else-if="currentTab === 'room-lobby'" key="room-lobby">
+                <slot name="room-lobby" :open-room="openRoom" />
+              </div>
               <div v-else-if="currentTab === 'chat'" key="chat" class="chat-tab-wrapper">
                 <slot name="room-chat" :open-room="openRoom">
                   <p class="local-data-note">加入自习室后就可以和朋友聊天。</p>
@@ -282,7 +294,6 @@
                   <p>2.项目代码在github开源，欢迎点上star！</p>
                   <p>3.此版本在原界面上增加私人多人自习室，原项目地址为 study.mikumod.com。</p>
                   <p>4.希望你可以喜欢！在悠闲的音乐里和初音一起学习吧~</p>
-                  <p>5.欢迎加入吹水聊天QQ群：<span class="qq-num" @click="copyQQGroup" title="点击复制">941108668</span>（点击复制）</p>
                 </div>
                 <div class="runtime-display">
                   <div class="runtime-label">网站已运行</div>
@@ -308,7 +319,7 @@
                   </a>
                   <a href="https://space.bilibili.com/309820452" target="_blank" rel="noopener noreferrer" class="about-link">
                     <svg class="icon" viewBox="0 0 24 24" fill="currentColor"><path d="M17.813 4.653h.854c1.51.054 2.769.578 3.773 1.574 1.004.995 1.524 2.249 1.56 3.76v7.36c-.036 1.51-.556 2.769-1.56 3.773s-2.262 1.524-3.773 1.56H5.333c-1.51-.036-2.769-.556-3.773-1.56S.036 18.858 0 17.347v-7.36c.036-1.511.556-2.765 1.56-3.76 1.004-.996 2.262-1.52 3.773-1.574h.774l-1.174-1.12a1.234 1.234 0 0 1-.373-.906c0-.356.124-.658.373-.907l.027-.027c.267-.249.573-.373.92-.373.347 0 .653.124.92.373L9.653 4.44c.071.071.134.142.187.213h4.267a.836.836 0 0 1 .16-.213l2.853-2.747c.267-.249.573-.373.92-.373.347 0 .662.151.929.4.267.249.391.551.391.907 0 .355-.124.657-.373.906zM5.333 7.24c-.746.018-1.373.276-1.88.773-.506.498-.769 1.13-.786 1.894v7.52c.017.764.28 1.395.786 1.893.507.498 1.134.756 1.88.773h13.334c.746-.017 1.373-.275 1.88-.773.506-.498.769-1.129.786-1.893v-7.52c-.017-.765-.28-1.396-.786-1.894-.507-.497-1.134-.755-1.88-.773zM8 11.107c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c0-.373.129-.689.386-.947.258-.257.574-.386.947-.386zm8 0c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c.017-.391.15-.711.4-.96.249-.249.56-.373.933-.373z"/></svg>
-                    <span>站长B站！</span>
+                    <span>原开发者B站！</span>
                   </a>
                   <a href="https://study.wenqi.icu" target="_blank" rel="noopener noreferrer" class="about-link">
                     <img class="about-link-icon-img" src="/favicon.svg" alt="" loading="lazy" referrerpolicy="no-referrer" @error="(e) => e.target.style.visibility = 'hidden'" />
@@ -352,7 +363,7 @@
 
 <script setup>
   import { ref, computed, onMounted, onUnmounted, watch, reactive } from 'vue'
-  import { Timer, CheckSquare, Music, MessageSquare, Calendar, ChartNoAxesColumn, Info, UsersRound, Play } from 'lucide-vue-next'
+  import { Timer, CheckSquare, Music, MessageSquare, Calendar, ChartNoAxesColumn, Info, UsersRound, Play, LayoutGrid, Settings2 } from 'lucide-vue-next'
   import { useMusic } from '../composables/useMusic.js'
   import { recommendPlaylists } from '../data/playlists.js'
   import { setHoveringUI, getAPlayerInstance } from '../utils/eventBus.js'
@@ -449,6 +460,7 @@ watch(selectedBitrate, async (newVal) => {
   }
 })
 const currentTab = ref('pomodoro')
+defineExpose({ openRoomSettings: () => { currentTab.value = 'room-settings'; showSettings.value = true } })
 const currentHitokoto = ref({ text: '', source: '' })
 const showHitokotoAnimation = ref(false)
 const TODOS_KEY = 'study_todos'

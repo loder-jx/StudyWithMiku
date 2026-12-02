@@ -1,0 +1,43 @@
+.room-management, .room-directory { color: rgba(255,255,255,.85); font-size: .82rem; line-height: 1.7; }
+.directory-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.directory-heading h3 { font-size: 1.05rem; font-weight: 500; margin: 0 0 5px; }
+.directory-heading p, .directory-note { font-size: .73rem; color: rgba(255,255,255,.5); }
+.directory-note { margin: 10px 0 18px; }
+.room-management button, .room-directory button { font: inherit; font-size: .75rem; padding: 8px 12px; border-radius: 8px; border: 1px solid #ffffff25; color: #c8e9e6; background: #ffffff09; cursor: pointer; flex-shrink: 0; }
+.room-management button:hover, .room-directory button:hover { background: #ffffff16; }
+.room-management button:disabled, .room-directory button:disabled { opacity: .4; cursor: not-allowed; }
+.directory-form, .directory-label, .directory-form > label { display: flex; flex-direction: column; gap: 9px; }
+.directory-form { gap: 18px; }
+.room-management input:not([type=radio]), .room-management select, .room-directory input { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid #ffffff30; border-radius: 8px; color: white; background: #00000020; font: inherit; box-sizing: border-box; }
+.room-management select option { background: #303039; }
+.room-management input::placeholder, .room-directory input::placeholder { color: #ffffff55; }
+.directory-form fieldset { border: 1px solid #ffffff20; border-radius: 10px; padding: 12px 16px; display: grid; gap: 12px; }
+.directory-form legend { padding: 0 6px; }
+.visibility-choice { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.visibility-choice input { accent-color: #39c5bb; }
+.visibility-choice small { display: block; color: #ffffff70; font-size: .7rem; }
+.room-management .directory-primary, .room-directory .directory-primary { background: #39c5bb25; border-color: #39c5bb65; color: #a4efea; }
+.owned-room-card { padding: 18px; border: 1px solid #39c5bb40; background: #39c5bb0c; border-radius: 12px; margin: 18px 0; }
+.owned-room-card h4 { font-size: 1rem; font-weight: 500; margin: 8px 0; overflow-wrap: anywhere; }
+.owned-room-card > p { color: #ffffff70; margin-bottom: 12px; }
+.directory-badge { font-size: .65rem; color: #9ce5df; background: #39c5bb20; padding: 3px 8px; border-radius: 5px; }
+.room-number-line { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.room-number-line strong { font-size: 1.5rem; font-weight: 500; letter-spacing: .15em; font-variant-numeric: tabular-nums; }
+.directory-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.room-expiry, .room-danger { border-top: 1px solid #ffffff18; margin-top: 18px; padding-top: 14px; font-size: .73rem; color: #ffffff80; }
+.room-danger > p { margin-bottom: 12px; }
+.room-management .directory-danger { color: #ffb4b1; border-color: #ffb4b150; background: #ffb4b10a; }
+.directory-error, .directory-notice { padding: 10px 12px; border-radius: 8px; margin-top: 14px; font-size: .75rem; overflow-wrap: anywhere; }
+.directory-error { color: #f2c99e; background: #f8c89510; border: 1px solid #f8c89530; }
+.directory-notice { color: #a4efea; background: #39c5bb10; border: 1px solid #39c5bb30; }
+.directory-search { display: flex; align-items: flex-end; gap: 10px; }
+.directory-search label { flex: 1; min-width: 0; }
+.directory-search button { min-height: 42px; }
+.directory-empty { text-align: center; color: #ffffff70; padding: 35px 12px; border: 1px dashed #ffffff20; border-radius: 12px; }
+.public-room-list { display: grid; gap: 12px; }
+.public-room-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #ffffff20; border-radius: 10px; padding: 14px; background: #ffffff05; }
+.public-room-card > div { min-width: 0; }
+.public-room-card h4 { font-size: .86rem; font-weight: 500; margin-bottom: 5px; overflow-wrap: anywhere; }
+.public-room-card p { display: flex; flex-wrap: wrap; gap: 12px; color: #ffffff70; font-size: .7rem; font-variant-numeric: tabular-nums; }
+.directory-more { width: 100%; margin-top: 16px; }
+.room-management :is(button,input,select):focus-visible, .room-directory :is(button,input):focus-visible { outline: 2px solid #39c5bb; outline-offset: 3px; }

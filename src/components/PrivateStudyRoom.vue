@@ -8,23 +8,27 @@
       <section v-show="visible" ref="panel" class="private-room-panel" :class="{ expanded }" role="region" aria-label="多人自习室" tabindex="-1"
         @mouseenter="$emit('ui-enter')" @mouseleave="$emit('ui-leave')" @focusin="$emit('ui-enter')" @focusout="onFocusOut" @keydown.esc.stop="minimize">
         <header class="private-room-header">
-          <div class="private-room-heading"><UsersRound :size="17" :stroke-width="1.6" /><h2>多人自习室</h2><span v-if="room.joined" class="room-count">{{ room.members.length }}/6</span><span v-else class="room-private-label">仅限邀请</span></div>
+          <div class="private-room-heading"><UsersRound :size="17" :stroke-width="1.6" /><h2>{{ room.currentRoom?.name || '多人自习室' }}</h2><span v-if="room.joined" class="room-count">{{ room.members.length }}/6</span><span v-else class="room-private-label">一起专注</span></div>
           <div class="room-window-actions">
             <button type="button" :title="expanded ? '还原窗口' : '展开窗口'" :aria-label="expanded ? '还原自习室窗口' : '展开自习室窗口'" @click="expanded = !expanded"><Minimize2 v-if="expanded" :size="15" /><Maximize2 v-else :size="15" /></button>
             <button type="button" :title="room.joined ? '收起窗口，继续通话' : '收起窗口'" aria-label="收起自习室" @click="minimize"><Minus :size="18" /></button>
           </div>
         </header>
 
-        <nav v-if="room.joined" class="room-tabs" role="tablist" aria-label="自习室页面">
+        <nav class="room-tabs" role="tablist" aria-label="自习室页面">
           <button type="button" role="tab" :aria-selected="activeTab === 'room'" :class="{ active: activeTab === 'room' }" @click="activeTab = 'room'"><UsersRound :size="14" />自习室</button>
-          <button type="button" role="tab" :aria-selected="activeTab === 'chat'" :class="{ active: activeTab === 'chat' }" @click="activeTab = 'chat'"><MessageSquare :size="14" />房间聊天<span v-if="unread" class="room-unread">{{ unread }}</span></button>
+          <button type="button" role="tab" :aria-selected="activeTab === 'lobby'" :class="{ active: activeTab === 'lobby' }" @click="activeTab = 'lobby'"><LayoutGrid :size="14" />房间大厅</button>
+          <button v-if="room.joined" type="button" role="tab" :aria-selected="activeTab === 'chat'" :class="{ active: activeTab === 'chat' }" @click="activeTab = 'chat'"><MessageSquare :size="14" />房间聊天<span v-if="unread" class="room-unread">{{ unread }}</span></button>
         </nav>
 
-        <div v-show="!room.joined || activeTab === 'room'" class="private-room-body">
+        <div v-if="visible && activeTab === 'lobby'" class="private-room-body"><RoomLobby :directory="directory" :room="room" @select="selectRoom" /><button type="button" class="room-recover" @click="$emit('settings')">前往房间设置，创建我的房间</button></div>
+        <div v-show="activeTab === 'room'" class="private-room-body">
           <form v-if="!room.joined" class="room-lobby" @submit.prevent="room.enter">
             <div class="room-welcome"><span class="room-welcome-icon"><UsersRound :size="27" :stroke-width="1.3" /></span><h3>和朋友一起学习吧</h3><p>最多 6 人，可以只开语音，也可以安静陪伴。</p></div>
-            <label class="room-field">昵称<input ref="nicknameInput" v-model="room.nickname" maxlength="24" required autocomplete="nickname" placeholder="朋友怎么称呼你？" /></label>
-            <label class="room-field">邀请凭证<input v-model="room.invite" type="password" autocomplete="off" placeholder="从邀请链接读取，已有会话可留空" /></label>
+            <label class="room-field">昵称<input ref="nicknameInput" v-model="room.nickname" maxlength="24" required autocomplete="nickname" :disabled="room.connecting" placeholder="朋友怎么称呼你？" /></label>
+            <label class="room-field">房间号<input v-model="room.roomNumber" inputmode="numeric" maxlength="8" pattern="[0-9]{8}" :disabled="room.connecting" placeholder="8 位数字，旧版邀请可留空" /></label>
+            <label class="room-field">邀请凭证<input v-model="room.invite" type="password" autocomplete="off" :disabled="room.connecting" placeholder="公开房间可留空，私密房间需填写" /></label>
+            <button type="button" class="room-recover" @click="$emit('settings')">还没有房间？前往房间设置创建</button>
             <div v-if="room.camera" class="room-preview"><RoomMedia :stream="room.localStream" label="本地摄像头预览" /><span>只有你能看到</span></div>
             <div class="room-preview-controls">
               <button type="button" :class="{ selected: room.mic }" :aria-pressed="room.mic" @click="room.device('audio', !room.mic)"><Mic v-if="room.mic" :size="15" /><MicOff v-else :size="15" />{{ room.mic ? '关闭麦克风' : '测试麦克风' }}</button>
@@ -36,6 +40,7 @@
           </form>
 
           <template v-else>
+            <div v-if="room.currentRoom" class="room-number-caption">{{ room.currentRoom.visibility === 'public' ? '公开房间' : '私密房间' }} · {{ room.currentRoom.number }}</div>
             <div class="room-presence"><span class="room-status-dot" :class="{ connected: room.status === '已连接' }"></span><span>{{ room.status }}</span><span class="room-presence-note">各自专注，也有人陪伴。</span></div>
             <div class="room-members" :class="{ spotlight: room.focus }">
               <article v-for="member in orderedMembers" :key="member.id" class="room-member" :class="{ focused: room.focus === member.id, offline: member.until }">
@@ -72,7 +77,7 @@
         <div v-if="room.joined" v-show="activeTab === 'chat'" class="private-room-body room-chat-page">
           <RoomChat ref="chatRef" :room="room" />
         </div>
-        <p class="room-footnote">{{ room.joined ? '收起窗口后，仍会留在房间里。' : '不需要账号，使用邀请和昵称即可加入。' }}</p>
+        <p class="room-footnote">{{ room.joined ? '收起窗口后，仍会留在房间里。' : '使用房间号加入，或在大厅寻找自习伙伴。' }}</p>
       </section>
     </Transition>
   </div>
@@ -80,17 +85,19 @@
 
 <script setup>
 import { ref, computed, watch, nextTick } from 'vue'
-import { UsersRound, Minus, Maximize2, Minimize2, Mic, MicOff, Video, VideoOff, Volume2, VolumeX, Headphones, LogOut, Plus, MessageSquare, Settings2, ChevronUp, ChevronDown, ArrowRight, RefreshCw, X } from 'lucide-vue-next'
+import { UsersRound, Minus, Maximize2, Minimize2, Mic, MicOff, Video, VideoOff, Volume2, VolumeX, Headphones, LogOut, Plus, MessageSquare, Settings2, ChevronUp, ChevronDown, ArrowRight, RefreshCw, X, LayoutGrid } from 'lucide-vue-next'
 import RoomMedia from './RoomMedia.vue'
 import RoomChat from './RoomChat.vue'
+import RoomLobby from './RoomLobby.vue'
 import { VIDEO_RESOLUTIONS, VIDEO_FRAME_RATES } from '../room/videoSettings.js'
-const props = defineProps({ room: { type: Object, required: true }, visible: Boolean })
-const emit = defineEmits(['close', 'ui-enter', 'ui-leave'])
+const props = defineProps({ room: { type: Object, required: true }, directory: { type: Object, required: true }, visible: Boolean })
+const emit = defineEmits(['close', 'settings', 'ui-enter', 'ui-leave'])
 const expanded = ref(false), showDevices = ref(false), activeTab = ref('room'), unread = ref(0), panel = ref(null), nicknameInput = ref(null), chatRef = ref(null)
 const remoteMembers = computed(() => props.room.members.filter(member => member.id !== props.room.id && !member.until))
 const orderedMembers = computed(() => [...props.room.members].sort((a, b) => Number(b.id === props.room.focus) - Number(a.id === props.room.focus)))
 const emptySeats = computed(() => props.room.focus ? 0 : Math.max(0, 6 - props.room.members.length))
 const hasVideo = member => !member.until && (member.id === props.room.id ? props.room.camera : !props.room.audioOnly && member.camera)
+function selectRoom(number) { props.room.selectRoom(number); activeTab.value = 'room' }
 function minimize() { props.room.setFocus(null); expanded.value = false; emit('close'); emit('ui-leave') }
 function onFocusOut(event) { if (!event.currentTarget.contains(event.relatedTarget)) emit('ui-leave') }
 function connectionLabel(member) {
@@ -103,9 +110,9 @@ function connectionLabel(member) {
 }
 watch(() => props.visible, async value => {
   if (!value) return
-  if (activeTab.value === 'chat') unread.value = 0
+  activeTab.value = 'room'
   await nextTick()
-  if (props.room.joined) panel.value?.focus({ preventScroll: true })
+  if (props.room.joined || activeTab.value === 'lobby') panel.value?.focus({ preventScroll: true })
   else nicknameInput.value?.focus({ preventScroll: true })
 }, { immediate: true })
 watch(activeTab, async value => {
@@ -124,7 +131,9 @@ watch(() => props.room.chat.at(-1)?.id, () => { if (!props.visible || activeTab.
 .private-room-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 18px; border-bottom: 1px solid rgba(255,255,255,.1); flex-shrink: 0; }
 .private-room-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .private-room-heading > svg { color: #a4e4df; }
-.private-room-heading h2 { font-size: .92rem; font-weight: 500; white-space: nowrap; }
+.private-room-heading h2 { font-size: .92rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.room-number-caption { color: #a4e4df; font-size: .72rem; margin-bottom: 10px; }
+.room-window-actions, .room-count { flex-shrink: 0; }
 .room-count, .room-private-label { color: rgba(255,255,255,.48); font-size: .68rem; }
 .room-count { background: rgba(255,255,255,.08); border-radius: 6px; padding: 2px 7px; color: #a4e4df; }
 .room-window-actions { display: flex; gap: 5px; }

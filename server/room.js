@@ -19,10 +19,15 @@ export function cleanState(state, now = Date.now()) {
   for (const [hash, invite] of Object.entries(state.invites)) if (invite.exp <= now) delete state.invites[hash]
   state.chat = state.chat.filter(m => m.at > now - CHAT_RETENTION_MS).slice(-CHAT_MESSAGE_LIMIT)
 }
+export function validSession(state, session, now = Date.now()) {
+  if (!session || session.exp <= now) return false
+  if (state.config) return session.invite === state.config.inviteHash || (!session.invite && state.config.visibility === 'public')
+  return state.invites[session.invite]?.exp > now
+}
 export async function sessionFor(state, token) {
   requireValue(typeof token === 'string' && token.length === 64, 'UNAUTHORIZED', 401)
   const session = state.sessions[await digest(token)]
-  requireValue(session && session.exp > Date.now() && state.invites[session.invite]?.exp > Date.now(), 'SESSION_EXPIRED', 401)
+  requireValue(validSession(state, session), 'SESSION_EXPIRED', 401)
   return session
 }
 export async function createInvite(state, hours = 168) {
@@ -39,12 +44,21 @@ export async function createSession(state, { invite, nickname, resume }) {
     session.nickname = nickname.trim()
     return { token: resume, memberId: session.id, expiresAt: session.exp }
   }
-  requireValue(typeof invite === 'string' && invite.length === 64, 'INVALID_INVITE', 403)
-  const hash = await digest(invite)
-  requireValue(state.invites[hash]?.exp > Date.now(), 'INVALID_INVITE', 403)
+  let hash = null
+  if (state.config) {
+    if (invite) {
+      requireValue(typeof invite === 'string' && invite.length === 64, 'INVALID_INVITE', 403)
+      hash = await digest(invite)
+      requireValue(hash === state.config.inviteHash, 'INVALID_INVITE', 403)
+    } else requireValue(state.config.visibility === 'public', 'PRIVATE_ROOM', 403)
+  } else {
+    requireValue(typeof invite === 'string' && invite.length === 64, 'INVALID_INVITE', 403)
+    hash = await digest(invite)
+    requireValue(state.invites[hash]?.exp > Date.now(), 'INVALID_INVITE', 403)
+  }
   requireValue(Object.keys(state.sessions).length < 100, 'SESSION_LIMIT', 429)
   const token = randomToken(), id = crypto.randomUUID()
-  const exp = Math.min(Date.now() + DAY, state.invites[hash].exp)
+  const exp = state.config ? Date.now() + DAY : Math.min(Date.now() + DAY, state.invites[hash].exp)
   state.sessions[await digest(token)] = { id, nickname: nickname.trim(), exp, invite: hash }
   return { token, memberId: id, expiresAt: exp }
 }

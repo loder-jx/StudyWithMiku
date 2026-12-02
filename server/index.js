@@ -4,13 +4,14 @@ import path from 'node:path'
 import { WebSocketServer } from 'ws'
 import { RoomService, allowedOrigin, jsonResponse } from './service.js'
 import { disconnect } from './room.js'
+import { validRoomNumber } from './directory.js'
 
 const env = process.env
 const file = path.resolve(env.ROOM_STATE_FILE || './data/room.json')
 await mkdir(path.dirname(file), { recursive: true })
 let state
 try { state = JSON.parse(await readFile(file, 'utf8')) } catch (e) { if (e.code !== 'ENOENT') throw e }
-if (state) for (const id of Object.keys(state.members)) disconnect(state, id)
+if (state) for (const room of [state, ...Object.values(state.rooms || {})]) for (const id of Object.keys(room.members)) disconnect(room, id)
 const sockets = new Set()
 const service = new RoomService(env, {
   load: async () => state,
@@ -33,9 +34,10 @@ const server = http.createServer(async (req, res) => {
 })
 const wss = new WebSocketServer({ noServer: true, maxPayload: 32768 })
 server.on('upgrade', (req, socket, head) => {
-  if (req.url !== '/api/room/ws' || !allowedOrigin(new Request('http://localhost', { headers: req.headers }), env) || sockets.size >= 24) { socket.destroy(); return }
+  const url = new URL(req.url, 'http://localhost'), roomNumber = url.searchParams.get('room') || 'friends'
+  if (url.pathname !== '/api/room/ws' || (roomNumber !== 'friends' && !validRoomNumber(roomNumber)) || !allowedOrigin(new Request('http://localhost', { headers: req.headers }), env) || sockets.size >= 2400 || [...sockets].filter(ws => ws.meta.roomNumber === roomNumber).length >= 24) { socket.destroy(); return }
   wss.handleUpgrade(req, socket, head, ws => {
-    ws.meta = { opened: Date.now() }; ws.alive = true; sockets.add(ws)
+    ws.meta = { opened: Date.now(), roomNumber }; ws.alive = true; sockets.add(ws)
     ws.on('pong', () => { ws.alive = true })
     ws.on('message', (data, binary) => {
       if (binary) { ws.close(1003); return }
