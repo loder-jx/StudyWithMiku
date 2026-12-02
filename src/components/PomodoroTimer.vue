@@ -1292,22 +1292,52 @@ const handleVisibilityChange = () => {
 }
 .settings-content { flex: 1; overflow-y: auto; padding: 1rem 1.5rem; min-height: 0; }
 
-.settings-content::-webkit-scrollbar {
+.settings-nav, .settings-content {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.settings-nav:hover, .settings-content:hover {
+  scrollbar-color: rgba(255, 255, 255, 0.32) transparent;
+}
+
+/* Let Chromium/Safari use the custom track and button styling below. */
+@supports selector(::-webkit-scrollbar) {
+  .settings-nav, .settings-content,
+  .settings-nav:hover, .settings-content:hover {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}
+
+.settings-nav::-webkit-scrollbar, .settings-content::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 
-.settings-content::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 3px;
+.settings-nav::-webkit-scrollbar-track, .settings-content::-webkit-scrollbar-track {
+  background: transparent;
 }
 
-.settings-content::-webkit-scrollbar-thumb {
+.settings-nav::-webkit-scrollbar-thumb, .settings-content::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.2);
-  border-radius: 3px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
 }
 
-.settings-content::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
+.settings-nav::-webkit-scrollbar-thumb:hover, .settings-content::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.4);
+}
+
+.settings-nav::-webkit-scrollbar-button, .settings-content::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.settings-nav::-webkit-scrollbar-corner, .settings-content::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .timer-container { text-align: center; color: white; }
