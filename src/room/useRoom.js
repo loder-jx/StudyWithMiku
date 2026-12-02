@@ -3,6 +3,7 @@ import { MediaRoom } from './media.js'
 import { CHAT_RETENTION_MS, CHAT_MESSAGE_LIMIT } from '../../shared/chatPolicy.js'
 import { normalizeVideoSettings, captureConstraints } from './videoSettings.js'
 import { roomApi, roomRequest, roomError } from './api.js'
+import { initClarity } from '../services/clarity.js'
 
 export function useRoom() {
   const api = roomApi
@@ -136,6 +137,7 @@ export function useRoom() {
       if (number) hash.set('room', number)
       else hash.delete('room')
       history.replaceState(null, '', location.pathname + location.search + (hash.size ? `#${hash}` : '')); invite.value = ''
+      initClarity()
       active = true; connect()
     } catch (e) { if (current === generation) { connecting.value = false; showError(e) } }
   }

@@ -27,7 +27,7 @@
             <div class="room-welcome"><span class="room-welcome-icon"><UsersRound :size="27" :stroke-width="1.3" /></span><h3>和朋友一起学习吧</h3><p>最多 6 人，可以只开语音，也可以安静陪伴。</p></div>
             <label class="room-field">昵称<input ref="nicknameInput" v-model="room.nickname" maxlength="24" required autocomplete="nickname" :disabled="room.connecting" placeholder="朋友怎么称呼你？" /></label>
             <label class="room-field">房间号<input v-model="room.roomNumber" inputmode="numeric" maxlength="8" pattern="[0-9]{8}" :disabled="room.connecting" placeholder="8 位数字，旧版邀请可留空" /></label>
-            <label class="room-field">邀请凭证<input v-model="room.invite" type="password" autocomplete="off" :disabled="room.connecting" placeholder="公开房间可留空，私密房间需填写" /></label>
+            <label class="room-field" data-clarity-mask="true">邀请凭证<input v-model="room.invite" type="password" autocomplete="off" :disabled="room.connecting" placeholder="公开房间可留空，私密房间需填写" /></label>
             <button type="button" class="room-recover" @click="$emit('settings')">还没有房间？前往房间设置创建</button>
             <div v-if="room.camera" class="room-preview"><RoomMedia :stream="room.localStream" label="本地摄像头预览" /><span>只有你能看到</span></div>
             <div class="room-preview-controls">

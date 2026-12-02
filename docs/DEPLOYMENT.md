@@ -572,10 +572,15 @@ find dist -type f -size +26214400c -print
 | 环境变量 `NODE_VERSION` | `24` |
 | 环境变量 `VITE_ROOM_API` | `https://api-study.example.com` |
 | 可选环境变量 `VITE_METING_API` | 你自己的 Meting API URL；配置后可获取网易云/QQ 音乐歌单 |
+| 可选环境变量 `VITE_CLARITY_PROJECT_ID` | Microsoft Clarity 项目 ID；配置后在生产构建启用行为分析 |
 
 `VITE_ROOM_API` 是 **origin**，不要填 `wss://`，不要加 `/api` 或 `/api/room/ws`。前端会自动构造 HTTP API 和 WSS 地址。
 
-这里不要填写 `ADMIN_SECRET`、`TURN_SECRET` 或 `RELAY_STATUS_SECRET`。Pages 只需要公开 API 地址。
+这里不要填写 `ADMIN_SECRET`、`TURN_SECRET` 或 `RELAY_STATUS_SECRET`。Pages 只需要公开的前端配置。
+
+Microsoft Clarity 已通过 `@microsoft/clarity` 接入。在 [Clarity 项目列表](https://clarity.microsoft.com/projects) 创建或打开项目，从 Settings → Overview 取得 Project ID，将其填入 Pages 生产环境的 `VITE_CLARITY_PROJECT_ID`，然后触发一次新的构建部署。该 ID 是公开的项目标识，不是 API 密钥，不需要配置到 Worker，也不要再在 HTML 中重复插入 Clarity 跟踪代码。
+
+未填写该变量时不加载 Clarity；`npm run dev` 中也不启用。需要本地构建时，在根目录 `.env.local` 中填写 `VITE_CLARITY_PROJECT_ID` 后执行 `npm run build`。使用邀请链接访问时，Clarity 延迟到邀请兑换成功、凭证从地址栏移除后再初始化；邀请凭证区域额外设置了录屏遮罩，包括手动显示凭证的情况。取消统计时删除或清空环境变量并重新部署前端。
 
 部署后先访问 `<项目名>.pages.dev`。再在 Pages「自定义域」添加 `study.example.com`，按照向导完成 DNS 绑定。确认 Worker 的 `ALLOWED_ORIGINS` 包含最终使用的 origin。
 

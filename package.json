@@ -19,6 +19,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@microsoft/clarity": "^1.0.2",
     "@vueuse/core": "^10.1.2",
     "aplayer": "^1.10.1",
     "lucide-vue-next": "^0.577.0",
