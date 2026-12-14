@@ -10,7 +10,7 @@
         @touchstart="onUITouchStart"
         @touchend="onUITouchEnd"
       >
-        <span v-if="hasNewPlaylist" class="clock-update-dot"></span>
+        <span v-if="hasNewPlaylist || hasNewCalendar" class="clock-update-dot"></span>
         <div class="clock-row">
           <div class="online-indicator" role="button" tabindex="0" aria-label="打开多人自习室" @click.stop="openRoom" @keydown.enter.stop.prevent="openRoom" @keydown.space.stop.prevent="openRoom">
             <span class="online-dot" :class="{ connected: props.roomConnected }"></span>
@@ -68,8 +68,8 @@
               <button class="nav-item" :class="{ active: currentTab === 'chat' }" @click="currentTab = 'chat'">
                 <MessageSquare :size="16" class="nav-icon" />房间聊天
               </button>
-              <button class="nav-item" :class="{ active: currentTab === 'calendar' }" @click="currentTab = 'calendar'">
-                <Calendar :size="16" class="nav-icon" />学习日历
+              <button class="nav-item" :class="{ active: currentTab === 'calendar' }" @click="openCalendarTab">
+                <Calendar :size="16" class="nav-icon" />学习日历<span v-if="hasNewCalendar" class="update-dot"></span>
               </button>
               <button class="nav-item" :class="{ active: currentTab === 'stats' }" @click="currentTab = 'stats'">
                 <ChartNoAxesColumn :size="16" class="nav-icon" />学习统计
@@ -225,7 +225,7 @@
                   <select id="music-bitrate" v-model="selectedBitrate" :disabled="selectedPlatform === 'local'" class="platform-select"><option v-for="b in BITRATE_OPTIONS" :key="b.value" :value="b.value">{{ b.label }}</option></select>
                 </div>
                 <div v-if="selectedPlatform !== 'local'" class="setting-group setting-group-row">
-                  <label for="music-playlist-id">歌单ID</label><input id="music-playlist-id" v-model="inputPlaylistId" placeholder="歌单ID" class="playlist-id-input" @keyup.enter="applyPlaylist" />
+                  <label for="music-playlist-id">歌单ID</label><input id="music-playlist-id" v-model="inputPlaylistId" placeholder="歌单ID 或分享链接" class="playlist-id-input" @keyup.enter="applyPlaylist" />
                   <button class="action-btn apply-btn" :disabled="!hasMusicApi || musicLoading" @click="applyPlaylist">{{ musicLoading ? '获取中…' : '获取' }}</button>
                 </div>
                 <p v-if="selectedPlatform !== 'local' && !hasMusicApi" class="local-data-note" role="status">本站暂未启用在线音乐接口，网易云与 QQ 音乐歌单暂时无法获取。已收藏的歌单会继续保留，也可以先使用本地音乐。</p>
@@ -284,9 +284,8 @@
               </div>
 
               <div v-else-if="currentTab === 'calendar'" key="calendar" class="calendar-data-container">
-                <StudyCalendar />
+                <StudyCalendar :stats="studyStats" :todos="todos" :site-days="runtimeDays" />
               </div>
-
 
               <div v-else-if="currentTab === 'about'" class="about-container">
                 <div class="about-content">
@@ -373,8 +372,17 @@
   import StudyCalendar from './StudyCalendar.vue'
   import FloatingTodoWindow from './FloatingTodoWindow.vue'
   import { useCalendar } from '../composables/useCalendar.js'
+import { extractPlaylistId } from '../utils/playlistId.js'
 
 const hasNewPlaylist = ref(false)
+const CALENDAR_READ_KEY = 'last_read_calendar'
+const LATEST_CALENDAR_VERSION = '2026-12-2'
+const hasNewCalendar = ref(localStorage.getItem(CALENDAR_READ_KEY) !== LATEST_CALENDAR_VERSION)
+const openCalendarTab = () => {
+  currentTab.value = 'calendar'
+  hasNewCalendar.value = false
+  localStorage.setItem(CALENDAR_READ_KEY, LATEST_CALENDAR_VERSION)
+}
 const openPlaylistTab = () => { currentTab.value = 'playlist' }
 
 const props = defineProps({
@@ -581,9 +589,12 @@ const formatStudyTime = (seconds) => { const h = Math.floor(seconds / 3600); con
 
 const refreshPlayerList = () => { const ap = getAPlayerInstance(); if (ap) { ap.list.clear(); ap.list.add(songs.value) } }
 const applyPlaylist = async () => {
-  const id = inputPlaylistId.value.trim()
-  if (!id || selectedPlatform.value === 'local') return
-  await selectPlaylist({ platform: selectedPlatform.value, playlistId: id })
+  const raw = inputPlaylistId.value.trim()
+  if (!raw || selectedPlatform.value === 'local') return
+  // 允许直接粘贴整条分享链接：自动抠出歌单 ID，并按域名把平台选对
+  const parsed = extractPlaylistId(raw)
+  if (!parsed.id) { triggerSyncToastText('没找到歌单ID', '试试只填纯数字，或粘贴整条分享链接'); return }
+  await selectPlaylist({ platform: parsed.platform || selectedPlatform.value, playlistId: parsed.id })
 }
 const selectPlaylist = async (item) => {
   if (musicLoading.value) return
