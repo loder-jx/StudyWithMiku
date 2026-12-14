@@ -1,5 +1,5 @@
 import { emptyState, cleanState, createInvite, createSession, sessionFor, validSession, digest, join, disconnect, message, turnCredentials, requireValue } from './room.js'
-import { ROOM_IDLE_MS, validRoomNumber, roomSummary, ownerHash, ownedRoom, createRoom } from './directory.js'
+import { ROOM_IDLE_MS, validRoomNumber, roomSummary, ownerHash, ownedRoom, createRoom, ensurePublicRoom } from './directory.js'
 
 export class RoomService {
   constructor(env, storage, sockets) {
@@ -16,6 +16,7 @@ export class RoomService {
     const next = this.queue.then(async () => {
       const root = structuredClone(await this.storage.load() || emptyState())
       root.rooms ||= {}
+      ensurePublicRoom(root)
       this.effects = []
       this.roomNumber = number
       cleanState(root)
@@ -24,7 +25,8 @@ export class RoomService {
         cleanState(room, now)
         // An authenticated, connected member keeps a room alive, even without chat.
         if (this.roomSockets(key).some(ws => ws.meta.id && validSession(room, room.sessions[ws.meta.sessionHash], now))) room.config.lastActiveAt = now
-        if (room.config.lastActiveAt + ROOM_IDLE_MS <= now) {
+        // The permanent public room never expires; every other idle room is swept.
+        if (!room.config.permanent && room.config.lastActiveAt + ROOM_IDLE_MS <= now) {
           delete root.rooms[key]
           this.endRoom(key, 'ROOM_EXPIRED')
         }
@@ -65,7 +67,8 @@ export class RoomService {
       if (path === '/api/health' && request.method === 'GET') return { ok: true }
       if (path === '/api/rooms/list' && request.method === 'GET') {
         const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset'), 10) || 0)
-        const rooms = Object.values(state.rooms).filter(room => room.config.visibility === 'public').map(roomSummary).sort((a, b) => b.createdAt - a.createdAt || a.number.localeCompare(b.number))
+        // The permanent public room is pinned first so it is always easy to find.
+        const rooms = Object.values(state.rooms).filter(room => room.config.visibility === 'public').map(roomSummary).sort((a, b) => Number(b.permanent) - Number(a.permanent) || b.createdAt - a.createdAt || a.number.localeCompare(b.number))
         return { rooms: rooms.slice(offset, offset + 50), nextOffset: offset + 50 < rooms.length ? offset + 50 : null }
       }
       requireValue(request.method === 'POST', 'NOT_FOUND', 404)

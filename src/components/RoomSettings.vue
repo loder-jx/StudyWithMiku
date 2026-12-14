@@ -17,7 +17,7 @@
       <div class="room-expiry"><p>最近活动：{{ formatDate(directory.owned.lastActiveAt) }}</p><p>若持续闲置，将于 {{ formatDate(directory.owned.expiresAt) }} 自动销毁。有人在线时会持续延后；仅查看大厅或设置不会延长。</p></div>
       <div class="room-danger"><p>销毁后所有成员会离开，房间聊天与邀请失效。</p><button v-if="!confirmDestroy" type="button" class="directory-danger" :disabled="directory.busy" @click="confirmDestroy = true">销毁房间</button><div v-else class="directory-actions"><button type="button" class="directory-danger" :disabled="directory.busy" @click="destroy">确认销毁 {{ directory.owned.number }}</button><button type="button" :disabled="directory.busy" @click="confirmDestroy = false">取消</button></div></div>
     </template>
-    <p class="directory-note">连续 7 天没有成员在线的房间会自动销毁，之后可重新创建。</p>
+    <p class="directory-note">除常驻的「公共自习室」外，连续 7 天没有成员在线的房间会自动销毁，之后可重新创建。</p>
     <p v-if="directory.error" class="directory-error" role="alert">{{ directory.error }}</p>
     <p v-if="directory.notice" class="directory-notice" role="status">{{ directory.notice }}</p>
     <p v-if="copyStatus" class="directory-notice" role="status">{{ copyStatus }}</p>

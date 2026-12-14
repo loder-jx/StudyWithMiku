@@ -36,6 +36,8 @@
 .directory-empty { text-align: center; color: #ffffff70; padding: 35px 12px; border: 1px dashed #ffffff20; border-radius: 12px; }
 .public-room-list { display: grid; gap: 12px; }
 .public-room-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #ffffff20; border-radius: 10px; padding: 14px; background: #ffffff05; }
+.public-room-card.permanent { border-color: #39c5bb45; background: #39c5bb0a; }
+.public-room-permanent { display: inline-block; vertical-align: middle; margin-left: 7px; }
 .public-room-card > div { min-width: 0; }
 .public-room-card h4 { font-size: .86rem; font-weight: 500; margin-bottom: 5px; overflow-wrap: anywhere; }
 .public-room-card p { display: flex; flex-wrap: wrap; gap: 12px; color: #ffffff70; font-size: .7rem; font-variant-numeric: tabular-nums; }

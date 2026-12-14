@@ -1,12 +1,25 @@
 import { digest, emptyState, requireValue } from './room.js'
 
 export const ROOM_IDLE_MS = 7 * 86400000
+// The permanent public room number sits outside createRoom's random range [10000000, 99999999],
+// so it can never collide with a user-created room.
+export const PUBLIC_ROOM_NUMBER = '00000000'
+export const PUBLIC_ROOM_NAME = '公共自习室'
 export const validRoomNumber = value => typeof value === 'string' && /^\d{8}$/.test(value)
 export const validSecret = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
 export function roomSummary(state) {
-  const { number, name, visibility, createdAt, lastActiveAt } = state.config
-  return { number, name, visibility, createdAt, lastActiveAt, expiresAt: lastActiveAt + ROOM_IDLE_MS, memberCount: Object.values(state.members).filter(member => !member.until).length }
+  const { number, name, visibility, createdAt, lastActiveAt, permanent } = state.config
+  return { number, name, visibility, createdAt, lastActiveAt, permanent: !!permanent, expiresAt: permanent ? null : lastActiveAt + ROOM_IDLE_MS, memberCount: Object.values(state.members).filter(member => !member.until).length }
+}
+
+// Idempotently recreates the permanent public room; it has no owner, so nobody can
+// destroy it or turn it private, and the idle sweep skips it.
+export function ensurePublicRoom(root) {
+  if (root.rooms[PUBLIC_ROOM_NUMBER]?.config?.permanent) return
+  const state = emptyState(), now = Date.now()
+  state.config = { number: PUBLIC_ROOM_NUMBER, name: PUBLIC_ROOM_NAME, visibility: 'public', ownerHash: null, inviteHash: null, createdAt: now, lastActiveAt: now, permanent: true }
+  root.rooms[PUBLIC_ROOM_NUMBER] = state
 }
 
 export async function ownerHash(token) {
